@@ -1,6 +1,6 @@
 import json
 import pytest
-from acceptance.blind_assessment import prepare, score, main, slots
+from app.blind_assessment import prepare, score, main, slots
 
 
 def sample():
@@ -93,3 +93,24 @@ def test_cli_no_overwrite(tmp_path, capsys):
         main(["prepare", str(source), str(out)])
     main(["score", str(out / "key.json")])
     assert "incomplete" in capsys.readouterr().out
+
+
+def test_baseline_leads_and_key_damage_fails_closed(monkeypatch):
+    import runpy
+    import sys
+
+    rows = sample()
+    rows[-1]["status"] = "refused"
+    packet, key = prepare(rows)
+    reviews = [rating(packet, "a"), rating(packet, "b")]
+    assert score(key, reviews)["status"] == "baseline_ahead"
+    with pytest.raises(ValueError):
+        prepare(rows[:-1])
+    packet["episodes"][0]["status"] = "modified"
+    with pytest.raises(ValueError):
+        score(key, reviews)
+    monkeypatch.setattr(sys, "argv", ["assessment", "--help"])
+    monkeypatch.delitem(sys.modules, "app.blind_assessment")
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_module("app.blind_assessment", run_name="__main__")
+    assert exc.value.code == 0

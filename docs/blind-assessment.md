@@ -30,8 +30,8 @@ cancelled, refused и unknown с описанием наблюдаемого и�
 поля назначения, но не редактирует свободный текст.
 
 ~~~sh
-python -m acceptance.blind_assessment prepare raw.json review
-python -m acceptance.blind_assessment score review/key.json judge-a.json judge-b.json
+python -m app.blind_assessment prepare raw.json review
+python -m app.blind_assessment score review/key.json judge-a.json judge-b.json
 ~~~
 
 Каждый оценщик независимо получает только packet.json и рубрику. Ключ остаётся
