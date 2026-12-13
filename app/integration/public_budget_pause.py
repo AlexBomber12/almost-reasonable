@@ -1,6 +1,6 @@
 """Wait on an attested local monthly denial; never clear financial holds."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import json
 
 from app.core.read_only_sqlite import connect_read_only
@@ -29,7 +29,27 @@ def paused(app):
     observed, current = _month(datetime.fromisoformat(row[0])), _month(app.clock.now())
     if observed > current:
         raise ValueError("public budget observation clock regressed")
-    return observed == current
+    if observed != current:
+        return False
+    # Fresh work may compete again once an in-flight reservation settles.
+    # This is only a hint. The worker must still atomically reserve every call.
+    observer = app.budget_observer
+    now = app.clock.now()
+    if observer is None or (
+        app.budget_check_after is not None and now < app.budget_check_after
+    ):
+        return True
+    budget = observer.read_diagnostics().get("budget", {})
+    available = (
+        budget.get("available") is True
+        and budget.get("scope") == "shared_conservative_project_wallet"
+        and budget.get("lane") == "sol"
+        and budget.get("month") == current
+        and budget.get("admission_available") is True
+    )
+    if not available:
+        app.budget_check_after = now + timedelta(minutes=1)
+    return not available
 
 
 def wakeup(app, identity, now):

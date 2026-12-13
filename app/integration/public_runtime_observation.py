@@ -34,9 +34,9 @@ def _payload(value):
         raise ValueError("invalid public runtime work observation")
     from app.behavior.scheduler import SchedulerOutcome
 
-    if value["last_work"]["kind"] not in {"tick", "poll"} or value["last_work"][
-        "outcome"
-    ] not in {"completed", *(x.value for x in SchedulerOutcome)}:
+    if value["last_work"]["kind"] not in {"tick", "poll", "reply", "mention"} or value[
+        "last_work"
+    ]["outcome"] not in {"completed", *(x.value for x in SchedulerOutcome)}:
         raise ValueError("invalid public runtime work outcome")
     expected = {
         "discussions": {"last_poll_at", "pending_replies", "pending_mentions"},

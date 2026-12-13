@@ -24,6 +24,7 @@ from app.integration.public_grant import PublicGrantSpec
 from app.integration.public_shared_source import from_config as public_shared_source
 from app.core.public_research_profile import PUBLIC_PURPOSES, load_research_profile
 from app.owner_control.store import OwnerStore
+from app.owner_control.worker_telemetry import WorkerTelemetryClient
 from app.privacy.ledger import PrivacyLedger
 from app.threads.domain import AccountPolicy, InboundKind, Stage
 from app.threads.transport import HTTPSClient, ThreadsHTTPTransport
@@ -105,6 +106,12 @@ def _runtime(config):
         config["journal_path"],
         config["scheduler_path"],
         config["threads_path"],
+        budget_observer=WorkerTelemetryClient(
+            Path(config["public_budget_status_socket"]),
+            config["public_budget_status_uid"],
+        )
+        if config.get("public_budget_status_socket")
+        else None,
         model=PublicBehaviorClient(
             Path(config["worker_socket"]), expected_uid=config["worker_uid"]
         ),
@@ -386,7 +393,10 @@ def main(argv=None):
             correlation_id="reconcile-" + uuid4().hex,
         )
     print(json.dumps(result, default=str, ensure_ascii=False))
-    return 0
+    return int(
+        args.command in {"run-window", "run-continuous"}
+        and result.get("state") == "failed"
+    )
 
 
 if __name__ == "__main__":

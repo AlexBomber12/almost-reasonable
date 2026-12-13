@@ -1369,3 +1369,32 @@ def test_rootless_window_uses_all_poll_capacity_and_resumes(tmp_path):
         assert "after=mention-next" in http.calls[0][1]
     finally:
         worker.close()
+
+
+def test_inbound_order_is_persistent_and_splits_remaining_slots(tmp_path, monkeypatch):
+    app, worker, _, _, _ = setup(tmp_path, NO_ACTION)
+    try:
+        window = PublicOperatingWindow(app, spec())
+        window._initialize()
+        calls = []
+        monkeypatch.setattr(PublicOperatingWindow, "_due", lambda *_: None)
+
+        def process(stream, limit):
+            calls.append((stream.value, limit))
+            return ("fixture",)
+
+        monkeypatch.setattr(app, "process_inbound", process)
+        assert window._cycle() == ("mention", "completed")
+        assert calls == [("reply", 1), ("mention", 2)]
+        with app.journal.transaction() as db:
+            db.execute(
+                "INSERT INTO public_window_work VALUES(?,?,?,?)",
+                (window.spec.window_id, "first", "reply", "completed"),
+            )
+        calls.clear()
+        restarted = PublicOperatingWindow(app, spec())
+        restarted._initialize()
+        assert restarted._cycle() == ("reply", "completed")
+        assert calls == [("mention", 1), ("reply", 1)]
+    finally:
+        worker.close()

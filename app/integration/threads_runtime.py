@@ -268,6 +268,7 @@ class ThreadsRuntime(ThreadsStage0):
         autonomous_publication_enabled=False,
         agent_cadence_enabled=False,
         shared_intellectual_source=None,
+        budget_observer=None,
         enabled=False,
         live_enabled=False,
         checkpoint=lambda _point: None,
@@ -290,6 +291,8 @@ class ThreadsRuntime(ThreadsStage0):
             free_missions_enabled and not mission_evolution_enabled
         ):
             raise ValueError("free mission mode requires enabled evolution")
+        self.budget_observer = budget_observer
+        self.budget_check_after = None
         self.free_missions_enabled = free_missions_enabled
         if type(autonomous_publication_enabled) is not bool:
             raise ValueError("invalid autonomous publication mode")
