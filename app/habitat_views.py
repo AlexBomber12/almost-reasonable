@@ -6,9 +6,10 @@ from app.habitat import LabError, _json
 
 
 class Portal:
-    def __init__(self, home, *, owner=False):
+    def __init__(self, home, *, owner=False, owner_participant=None):
         self.home = home
         self.owner = owner
+        self.owner_participant = owner_participant
 
     def _authorize(self, scope):
         allowed = ("operator",) if self.owner else self.home.participants
@@ -17,6 +18,11 @@ class Portal:
 
     def act(self, scope, data):
         self._authorize(scope)
+        if scope == self.owner_participant and data in (
+            {"action": "stop"},
+            {"action": "resume"},
+        ):
+            return Portal(self.home, owner=True).act("operator", data)
         if self.owner:
             if data not in ({"action": "stop"}, {"action": "resume"}):
                 raise LabError("invalid_control")
@@ -127,7 +133,10 @@ class Portal:
                 for item in self.home._states(db, scope)
                 if item["scope"] == scope
             ]
-            return dict(posts=posts, turns=turns, memory=memory)
+            result = dict(posts=posts, turns=turns, memory=memory)
+        if scope == self.owner_participant:
+            result["management"] = Portal(self.home, owner=True).view("operator")
+        return result
 
     def _erase(self, scope):
         # Private inputs never flow to public decisions in this pilot. Keep
