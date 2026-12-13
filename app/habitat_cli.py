@@ -9,7 +9,7 @@ import time
 
 from app.continuity_sol import decode
 from app.habitat_world import follow, Wikipedia
-from app.habitat import Habitat, HabitatSol, LabError, ProjectSol
+from app.habitat import Habitat, HabitatSol, LabError, ProjectSol, WebProjectSol
 
 
 class Fixture:
@@ -66,6 +66,9 @@ def execute(args):
         return home.result(args.scope, args.id)
     if args.project_budget and not args.config:
         raise LabError("model_required")
+    web = getattr(args, "allow_web", False)
+    if web and not args.project_budget:
+        raise LabError("project_budget_required")
     lookup = None
     if getattr(args, "allow_wikipedia", False):
         if not args.config:
@@ -77,6 +80,8 @@ def execute(args):
         if not home.status()["inherited_posts"]:
             raise LabError("profile_archive_required")
         factory = ProjectSol if args.project_budget else HabitatSol
+        if web:
+            factory = WebProjectSol
         model = factory.from_config(args.config, args.root)
         if lookup is not None:
             model.public_lookup = True
@@ -120,8 +125,10 @@ def main(argv=None):
         choose.add_argument("--config")
         cmd.add_argument("--allow-paid", action="store_true")
         cmd.add_argument("--project-budget", action="store_true")
+        reading = cmd.add_mutually_exclusive_group()
+        reading.add_argument("--allow-web", action="store_true")
         if name == "run":
-            cmd.add_argument("--allow-wikipedia", action="store_true")
+            reading.add_argument("--allow-wikipedia", action="store_true")
     try:
         result = execute(parser.parse_args(argv))
     except (ValueError, OSError, sqlite3.Error) as error:

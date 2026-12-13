@@ -65,6 +65,10 @@ def test_habitat_browser():
                                                 text="Новый вопрос",
                                                 reason="Причина",
                                                 operation="d",
+                                                web=[
+                                                    "https://journal.example/article",
+                                                    "javascript:void(0)",
+                                                ],
                                                 at="2026-01-03T19:31:00Z",
                                             )
                                         ],
@@ -131,6 +135,12 @@ def test_habitat_browser():
             page.locator("#burger").click()
             page.locator("#posts").get_by_text("Новый вопрос", exact=True).click()
             expect(page.get_by_text("Причина", exact=True)).to_be_visible()
+            page.locator(".readmore").click()
+            expect(page.locator("#sources a")).to_have_count(1)
+            expect(page.locator("#sources a")).to_have_attribute(
+                "href", "https://journal.example/article"
+            )
+            page.keyboard.press("Escape")
             pane = page.locator(".scroll")
             assert pane.evaluate("el => el.scrollHeight > el.clientHeight + 200")
             pane.evaluate("el => el.scrollTop = 73")
