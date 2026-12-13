@@ -1,0 +1,120 @@
+"""Local operator interface for the isolated shadow runtime."""
+
+import argparse
+from datetime import datetime, UTC
+import json
+from pathlib import Path
+import sqlite3
+import time
+
+from app.continuity_sol import decode
+from app.habitat import Habitat, HabitatSol, LabError
+
+
+class Fixture:
+    kind = "synthetic"
+
+    def __init__(self, path):
+        self.payload = Path(path).read_text(encoding="utf-8")
+
+    def complete(self, frame):
+        value = decode(self.payload, HabitatSol.schema)
+        for item, field in [
+            (value, "based_on"),
+            *((u, "sources") for u in value["updates"]),
+        ]:
+            item[field] = [
+                frame["trigger_id"] if key == "TRIGGER" else key for key in item[field]
+            ]
+        return value
+
+
+def run(home, model, *, wait=time.sleep):
+    while True:
+        result = home.cycle(datetime.now(UTC), model)
+        if result["status"] in {"waiting", "paused"}:
+            wait(1)
+        elif result["status"] != "decided":
+            return result
+
+
+def execute(args):
+    if args.command == "create":
+        return Habitat.create(args.root).status()
+    home = Habitat(args.root)
+    if args.command in {"stop", "resume", "status"}:
+        if args.command != "status":
+            home.stop(args.command == "stop")
+        return home.status()
+    if args.command == "inherit":
+        return dict(inherited=home.inherit(args.archive, args.account))
+    if args.command == "submit":
+        return dict(
+            status=home.enqueue(
+                args.scope,
+                args.id,
+                args.kind,
+                args.text,
+                source=args.source,
+                parent=args.parent,
+            )
+        )
+    if args.command == "result":
+        return home.result(args.scope, args.id)
+    if args.config:
+        if not args.allow_paid:
+            raise LabError("paid_activation_required")
+        if not home.status()["inherited_posts"]:
+            raise LabError("profile_archive_required")
+        model = HabitatSol.from_config(args.config, args.root)
+    else:
+        model = Fixture(args.fixture)
+    result = (
+        run(home, model)
+        if args.command == "run"
+        else home.cycle(datetime.now(UTC), model)
+    )
+    return {
+        k: v
+        for k, v in result.items()
+        if k in {"status", "error", "operation", "timing_ms"}
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("create", "status", "stop", "resume"):
+        commands.add_parser(name)
+    archive = commands.add_parser("inherit")
+    archive.add_argument("archive")
+    archive.add_argument("account")
+    for name in ("submit", "result"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("scope")
+        cmd.add_argument("id")
+        if name == "submit":
+            cmd.add_argument("kind")
+            cmd.add_argument("text")
+            cmd.add_argument("--source", default="")
+            cmd.add_argument("--parent")
+    for name in ("tick", "run"):
+        cmd = commands.add_parser(name)
+        choose = cmd.add_mutually_exclusive_group(required=True)
+        choose.add_argument("--fixture")
+        choose.add_argument("--config")
+        cmd.add_argument("--allow-paid", action="store_true")
+    try:
+        result = execute(parser.parse_args(argv))
+    except (ValueError, OSError, sqlite3.Error) as error:
+        result = dict(
+            status="failed",
+            error=str(error) if isinstance(error, LabError) else "unavailable",
+        )
+    print(json.dumps(result, ensure_ascii=False))
+    return int(result.get("status") in {"failed", "unknown"})
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

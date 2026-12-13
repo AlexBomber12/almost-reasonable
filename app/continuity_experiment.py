@@ -66,6 +66,7 @@ class Lab:
     operator-selected scopes, not a replacement for production authentication.
     """
 
+    database_timeout = 0
     version = VERSION
     check_private_projections = True
     require_all_states = True
@@ -130,7 +131,9 @@ class Lab:
 
     def _open(self):
         self._check()
-        db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=0)
+        db = sqlite3.connect(
+            self.path.as_uri() + "?mode=rw", uri=True, timeout=self.database_timeout
+        )
         db.row_factory = sqlite3.Row
         return closing(db)
 
@@ -444,127 +447,133 @@ class Lab:
         _id(event)
         started = monotonic()
         with self._exclusive():
-            with self._open() as db, db:
-                self._recover(db)
-                existing = db.execute(
-                    "SELECT event,result FROM operations WHERE id=?", (operation,)
-                ).fetchone()
-                if existing is not None:
-                    if existing["event"] != event:
-                        return dict(status="failed", error="operation_conflict")
-                    return json.loads(existing["result"])
-                trigger = db.execute(
-                    "SELECT scope FROM events WHERE id=?", (event,)
-                ).fetchone()
-                if trigger is None:
-                    raise LabError("event_missing")
-                scope = trigger[0]
-                model_kind = _id(getattr(model, "kind", "recorded"))
-                db.execute(
-                    "INSERT INTO operations VALUES (?,?,?,?,'running',NULL,NULL)",
-                    (operation, event, scope, model_kind),
-                )
-            result = dict(
-                operation=operation,
-                scope=scope,
-                model_kind=model_kind,
-                effect="none_confirmed",
+            return self._step_locked(operation, event, model, started)
+
+    def _complete(self, model, frame):
+        return model.complete(frame)
+
+    def _step_locked(self, operation, event, model, started):
+        with self._open() as db, db:
+            self._recover(db)
+            existing = db.execute(
+                "SELECT event,result FROM operations WHERE id=?", (operation,)
+            ).fetchone()
+            if existing is not None:
+                if existing["event"] != event:
+                    return dict(status="failed", error="operation_conflict")
+                return json.loads(existing["result"])
+            trigger = db.execute(
+                "SELECT scope FROM events WHERE id=?", (event,)
+            ).fetchone()
+            if trigger is None:
+                raise LabError("event_missing")
+            scope = trigger[0]
+            model_kind = _id(getattr(model, "kind", "recorded"))
+            db.execute(
+                "INSERT INTO operations VALUES (?,?,?,?,'running',NULL,NULL)",
+                (operation, event, scope, model_kind),
             )
-            context_done = model_done = started
+        result = dict(
+            operation=operation,
+            scope=scope,
+            model_kind=model_kind,
+            effect="none_confirmed",
+        )
+        context_done = model_done = started
+        try:
+            with self._open() as db:
+                maximum = getattr(model, "max_calls", None)
+                if (
+                    maximum is not None
+                    and db.execute(
+                        "SELECT COUNT(*) FROM operations WHERE model_kind=?",
+                        (model_kind,),
+                    ).fetchone()[0]
+                    > maximum
+                ):
+                    raise ModelFailure("operation_limit")
+                frame = self._context(db, event)
+            with self._open() as db, db:
+                db.execute(
+                    "UPDATE operations SET frame=? WHERE id=?",
+                    (_json(frame), operation),
+                )
+            context_done = monotonic()
             try:
-                with self._open() as db:
-                    maximum = getattr(model, "max_calls", None)
-                    if (
-                        maximum is not None
-                        and db.execute(
-                            "SELECT COUNT(*) FROM operations WHERE model_kind=?",
-                            (model_kind,),
-                        ).fetchone()[0]
-                        > maximum
-                    ):
-                        raise ModelFailure("operation_limit")
-                    frame = self._context(db, event)
-                with self._open() as db, db:
-                    db.execute(
-                        "UPDATE operations SET frame=? WHERE id=?",
-                        (_json(frame), operation),
-                    )
-                context_done = monotonic()
-                try:
-                    value = model.complete(json.loads(_json(frame)))
-                finally:
-                    model_done = monotonic()
-                with self._open() as db, db:
-                    updates = self._validate(db, value, frame)
-                    for item in updates:
-                        db.execute(
-                            "INSERT INTO revisions VALUES (?,?,?,?,?)",
-                            (
-                                scope,
-                                item["key"],
-                                item["revision"],
-                                _json(item),
-                                operation,
-                            ),
-                        )
-                    candidate = result | dict(
-                        status="decided", decision=value, effect="shadow_only"
-                    )
-                    db.execute(
-                        "UPDATE operations SET status='decided',result=? WHERE id=?",
-                        (_json(candidate), operation),
-                    )
-                    # Include both the proposed memory and this decision in the
-                    # next projection. A failure rolls back both atomically.
-                    self._context(db, event)
-                    if self.check_private_projections and scope == "public":
-                        for participant in self.participants:
-                            private = db.execute(
-                                "SELECT id FROM events WHERE scope=? ORDER BY rowid DESC LIMIT 1",
-                                (participant,),
-                            ).fetchone()
-                            if private is not None:
-                                self._context(db, private[0])
-                    result = candidate
-            except Exception as error:
-                code = str(error) if isinstance(error, LabError) else "provider_error"
-                allowed = {
-                    "incomplete",
-                    "timeout",
-                    "provider_error",
-                    "budget_blocked",
-                    "stopped",
-                    "context_full",
-                    "memory_full",
-                    "research_pending",
-                    "revision_conflict",
-                    "invalid_sources",
-                    "invalid_decision",
-                    "invalid_action",
-                    "invalid_text",
-                    "invalid_updates",
-                    "invalid_update",
-                    "invalid_id",
-                    "invalid_research_question",
-                    "unexpected_question",
-                    "operation_limit",
-                    "refused",
-                    "invalid_output",
-                }
-                result.update(
-                    status="failed",
-                    error=code if code in allowed else "invalid_decision",
-                )
-            finished = monotonic()
-            result["timing_ms"] = dict(
-                context=round((context_done - started) * 1000, 3),
-                model=round((model_done - context_done) * 1000, 3),
-                total=round((finished - started) * 1000, 3),
-            )
-            result["observed_at"] = datetime.now(UTC).isoformat()
+                value = self._complete(model, json.loads(_json(frame)))
+            finally:
+                model_done = monotonic()
             with self._open() as db, db:
-                db.execute(
-                    "UPDATE operations SET status=?,result=? WHERE id=?",
-                    (result["status"], _json(result), operation),
+                updates = self._validate(db, value, frame)
+                for item in updates:
+                    db.execute(
+                        "INSERT INTO revisions VALUES (?,?,?,?,?)",
+                        (
+                            scope,
+                            item["key"],
+                            item["revision"],
+                            _json(item),
+                            operation,
+                        ),
+                    )
+                candidate = result | dict(
+                    status="decided", decision=value, effect="shadow_only"
                 )
-            return result
+                db.execute(
+                    "UPDATE operations SET status='decided',result=? WHERE id=?",
+                    (_json(candidate), operation),
+                )
+                # Include both the proposed memory and this decision in the
+                # next projection. A failure rolls back both atomically.
+                self._context(db, event)
+                if self.check_private_projections and scope == "public":
+                    for participant in self.participants:
+                        private = db.execute(
+                            "SELECT id FROM events WHERE scope=? ORDER BY rowid DESC LIMIT 1",
+                            (participant,),
+                        ).fetchone()
+                        if private is not None:
+                            self._context(db, private[0])
+                result = candidate
+        except Exception as error:
+            code = str(error) if isinstance(error, LabError) else "provider_error"
+            allowed = {
+                "incomplete",
+                "timeout",
+                "provider_error",
+                "budget_blocked",
+                "stopped",
+                "context_full",
+                "memory_full",
+                "research_pending",
+                "revision_conflict",
+                "invalid_sources",
+                "invalid_decision",
+                "invalid_action",
+                "invalid_text",
+                "invalid_updates",
+                "invalid_update",
+                "invalid_id",
+                "invalid_research_question",
+                "unexpected_question",
+                "operation_limit",
+                "refused",
+                "invalid_output",
+            }
+            result.update(
+                status="failed",
+                error=code if code in allowed else "invalid_decision",
+            )
+        finished = monotonic()
+        result["timing_ms"] = dict(
+            context=round((context_done - started) * 1000, 3),
+            model=round((model_done - context_done) * 1000, 3),
+            total=round((finished - started) * 1000, 3),
+        )
+        result["observed_at"] = datetime.now(UTC).isoformat()
+        with self._open() as db, db:
+            db.execute(
+                "UPDATE operations SET status=?,result=? WHERE id=?",
+                (result["status"], _json(result), operation),
+            )
+        return result
