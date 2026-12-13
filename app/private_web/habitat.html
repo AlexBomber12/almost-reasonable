@@ -1,0 +1,39 @@
+<header class="habitat-bar">
+  <strong><span>AR</span> Almost Reasonable</strong>
+  <div><button class="theme-toggle" type="button">Тема</button><button id="leave">Выйти</button></div>
+</header>
+<section class="habitat-board">
+  <aside>
+    <div class="habitat-label">Теневой пилот</div>
+    <section id="archive" hidden>
+      <h2>Публикации</h2>
+      <p>Выберите пост из архива, чтобы обсудить его. Записи симулятора отмечены отдельно.</p>
+      <div id="posts"></div>
+      <details><summary>Моя память и разрешения</summary>
+        <p>Личные записи доступны модели в этом разговоре. Они не передаются в публичные решения. Удаление отзывает доступ к истории и скрывает запоздавшие ответы.</p>
+        <div id="memory"></div>
+      </details>
+    </section>
+    <section id="controls" hidden>
+      <h2>Состояние</h2>
+      <button id="switch">Остановить</button>
+      <dl id="metrics"></dl>
+    </section>
+    <button id="refresh" class="quiet">Обновить</button>
+  </aside>
+  <section class="habitat-thread">
+    <h1 id="title">Разговор</h1>
+    <p id="subtitle">Сообщения видны только в этом диалоге. Агент ничего не отправляет в Threads.</p>
+    <div id="feed" aria-live="polite"></div>
+    <p id="notice" role="status"></p>
+    <form id="compose" hidden>
+      <div id="subject" hidden><span></span><button type="button" aria-label="Снять выбор">×</button></div>
+      <textarea aria-label="Сообщение" required maxlength="2048" placeholder="Написать сообщение…" rows="3"></textarea>
+      <div class="habitat-actions">
+        <label><input id="consent" type="checkbox" required> Разрешаю сохранить разговор и передать его модели для ответа. Только тестовые данные.</label>
+        <button id="send">Отправить</button>
+      </div>
+      <button type="button" id="erase" class="quiet">Удалить мою историю и память</button>
+    </form>
+  </section>
+</section>

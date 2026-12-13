@@ -454,6 +454,7 @@ class Lab:
 
     def _step_locked(self, operation, event, model, started):
         with self._open() as db, db:
+            db.execute("BEGIN IMMEDIATE")
             self._recover(db)
             existing = db.execute(
                 "SELECT event,result FROM operations WHERE id=?", (operation,)
@@ -495,7 +496,7 @@ class Lab:
                 frame = self._context(db, event)
             with self._open() as db, db:
                 db.execute(
-                    "UPDATE operations SET frame=? WHERE id=?",
+                    "UPDATE operations SET frame=? WHERE id=? AND status!='erased' ",
                     (_json(frame), operation),
                 )
             context_done = monotonic()
@@ -572,8 +573,10 @@ class Lab:
         )
         result["observed_at"] = datetime.now(UTC).isoformat()
         with self._open() as db, db:
-            db.execute(
-                "UPDATE operations SET status=?,result=? WHERE id=?",
+            saved = db.execute(
+                "UPDATE operations SET status=?,result=? WHERE id=? AND status!='erased'",
                 (result["status"], _json(result), operation),
             )
+            if not saved.rowcount:
+                return dict(scope=scope, status="erased")
         return result
