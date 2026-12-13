@@ -81,6 +81,7 @@ class Portal:
                         )
                     )
                 counts = db.execute("""SELECT count(*) FILTER(WHERE model_kind='habitat-sol') AS pilot_slots,
+                     count(*) FILTER(WHERE model_kind='habitat-project') AS project_operations,
                      count(*) FILTER(WHERE status='unknown') AS unknown,
                      count(*) FILTER(WHERE status='failed') AS failed,
                      max(json_extract(result,'$.observed_at')) FILTER(WHERE status='decided' AND scope='public') AS last_public
