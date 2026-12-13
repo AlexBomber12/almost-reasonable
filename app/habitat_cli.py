@@ -8,6 +8,7 @@ import sqlite3
 import time
 
 from app.continuity_sol import decode
+from app.habitat_world import follow, Wikipedia
 from app.habitat import Habitat, HabitatSol, LabError
 
 
@@ -29,8 +30,10 @@ class Fixture:
         return value
 
 
-def run(home, model, *, wait=time.sleep):
+def run(home, model, *, wait=time.sleep, lookup=None):
     while True:
+        if lookup is not None:
+            follow(home, lookup, halted=model.stopped)
         result = home.cycle(datetime.now(UTC), model)
         if result["status"] in {"waiting", "paused"}:
             wait(1)
@@ -61,16 +64,24 @@ def execute(args):
         )
     if args.command == "result":
         return home.result(args.scope, args.id)
+    lookup = None
+    if getattr(args, "allow_wikipedia", False):
+        if not args.config:
+            raise LabError("model_required")
+        lookup = Wikipedia()
     if args.config:
         if not args.allow_paid:
             raise LabError("paid_activation_required")
         if not home.status()["inherited_posts"]:
             raise LabError("profile_archive_required")
         model = HabitatSol.from_config(args.config, args.root)
+        if lookup is not None:
+            model.public_lookup = True
+            model.instructions = model.reading_instructions
     else:
         model = Fixture(args.fixture)
     result = (
-        run(home, model)
+        run(home, model, lookup=lookup)
         if args.command == "run"
         else home.cycle(datetime.now(UTC), model)
     )
@@ -105,6 +116,8 @@ def main(argv=None):
         choose.add_argument("--fixture")
         choose.add_argument("--config")
         cmd.add_argument("--allow-paid", action="store_true")
+        if name == "run":
+            cmd.add_argument("--allow-wikipedia", action="store_true")
     try:
         result = execute(parser.parse_args(argv))
     except (ValueError, OSError, sqlite3.Error) as error:
