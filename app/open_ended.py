@@ -14,6 +14,7 @@ class OpenEnded(Lab):
     version = "ar-open-ended-v2"
     check_private_projections = False
     require_all_states = False
+    authority = "simulation only; no external effects"
 
     def _check_parent(self, db, key, scope, kind, text, parent):
         if parent is None or kind == "research":
@@ -120,7 +121,7 @@ class OpenEnded(Lab):
             trigger_id=event,
             origin=origin,
             pending=pending,
-            authority="simulation only; no external effects",
+            authority=self.authority,
             memory=[],
             decisions=[],
             sources=list(selected.values()),
