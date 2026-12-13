@@ -428,3 +428,48 @@ def test_first_budget_denial_stops_the_remaining_inbound_batch(tmp_path, monkeyp
             assert db.execute("SELECT COUNT(*) FROM intents").fetchone()[0] == 1
     finally:
         worker.close()
+
+
+def test_same_month_new_work_can_resume_without_replaying_the_denied_comment(
+    denied_comment,
+):
+    from app.integration.public_budget_pause import paused, retryable
+    from types import SimpleNamespace
+
+    public, _, _, clock, operation, phase, origin = denied_comment
+    with public.provider._event_store._open() as db:
+        db.execute(
+            "UPDATE provider_usage_attempts SET started_at=? WHERE attempt_id=?",
+            (clock.now().isoformat(), operation),
+        )
+    assert paused(public)
+    budget = dict(
+        available=True,
+        scope="shared_conservative_project_wallet",
+        lane="sol",
+        month=clock.now().strftime("%Y-%m"),
+        admission_available=True,
+    )
+    calls = []
+
+    def read():
+        calls.append(1)
+        return calls_response
+
+    public.budget_observer = SimpleNamespace(read_diagnostics=read)
+    for calls_response in (
+        {},
+        {"budget": budget | {"available": False}},
+        {"budget": budget | {"scope": "conservative_monthly_wallet"}},
+        {"budget": budget | {"lane": "private_sol"}},
+        {"budget": budget | {"month": "2000-01"}},
+        {"budget": budget | {"admission_available": False}},
+    ):
+        assert paused(public)
+        assert paused(public)
+        clock.advance(timedelta(seconds=61))
+    assert len(calls) == 6
+    calls_response = {"budget": budget}
+    assert not paused(public)
+    assert not retryable(public, operation, phase, origin)
+    assert public.process_inbound(InboundKind.REPLY) == ()

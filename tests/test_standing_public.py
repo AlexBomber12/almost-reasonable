@@ -311,6 +311,9 @@ def test_standing_cli_is_explicit_and_restores_signal_handler(
     try:
         assert module.main(["run-continuous", *args]) == 0
         assert json.loads(capsys.readouterr().out) == {"state": "interrupted"}
+        monkeypatch.setattr(StandingPublicRunner, "run", lambda _: {"state": "failed"})
+        assert module.main(["run-continuous", *args]) == 1
+        assert json.loads(capsys.readouterr().out) == {"state": "failed"}
         runner._check()
         assert module.main(["revoke-standing", *args]) == 0
         assert (

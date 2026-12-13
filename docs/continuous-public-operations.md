@@ -146,3 +146,24 @@ Privacy, source, language and URL-binding checks continue to reject unsafe repor
 Historical generic rejection codes cannot identify these narrower causes after
 the fact: judge improvement using ordinary cycles after deployment, including
 both acceptance rate and whether accepted reports use their sources correctly.
+
+## Continuous runner recovery
+
+A failed operating window returns JSON with state failed and exit status 1 from
+run-window or run-continuous. Supervision should distinguish failure from Stop,
+an intentional interruption, a disputed publication and a competing runner.
+Never retry an uncertain effect automatically. Reply and mention admissions
+rotate using the persisted last admission, with a split allowance when both
+streams have work. A completed inbound deliberation can be the last observed
+work even when no poll or wake was due. This does not confirm publication.
+
+When the public coordinator has a separately authorized read-only diagnostics
+endpoint for its public Sol worker, configure public_budget_status_socket and
+public_budget_status_uid in reviewed runtime settings. The existing peer and
+freshness checks apply. Missing configuration keeps the previous monthly hold.
+Following a local monthly denial, only a fresh affirmative observation for the
+current UTC month and shared Sol lane reopens competition for new work. A
+negative or unavailable reading is checked again after one minute. It never
+replaces atomic worker admission, replays a denied operation in the same month,
+or clears an unknown reservation. Do not mount the broker ledger, change a
+worker UID, or use an owner credential to supply this optional observation.

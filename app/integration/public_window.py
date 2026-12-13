@@ -386,7 +386,15 @@ class PublicOperatingWindow:
             self._outcome(identity, "completed")
             last_work = ("poll", "completed")
             self._completed_work = last_work
-        for stream in (InboundKind.REPLY, InboundKind.MENTION):
+        # Rotate by durable admission, including across day and process changes.
+        with self.app.journal.transaction() as db:
+            last = db.execute(
+                "SELECT kind FROM public_window_work WHERE kind IN ('reply','mention') ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        streams = (InboundKind.REPLY, InboundKind.MENTION)
+        if last and last[0] == "reply":
+            streams = streams[::-1]
+        for index, stream in enumerate(streams):
             self.app.guard()
             with self.app.journal.transaction() as db:
                 counts = self._counts(db)
@@ -395,7 +403,10 @@ class PublicOperatingWindow:
                 self.spec.max_inbound_events - counts["inbound_events"],
             )
             if limit > 0:
-                self.app.process_inbound(stream, limit=limit)
+                share = (limit + 1) // 2 if index == 0 else limit
+                if self.app.process_inbound(stream, limit=share):
+                    last_work = (stream.value, "completed")
+                    self._completed_work = last_work
         return last_work
 
     def run(self, *, wait=time.sleep):

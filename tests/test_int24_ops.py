@@ -425,6 +425,15 @@ def test_operator_protected_config_and_runtime_use_application_owned_state(
     )
     assert seen[-1][1]["mission"] is None
     assert seen[-1][1]["transport"].reply_thread_id == "root-1"
+    assert seen[-1][1]["budget_observer"] is None
+    module._runtime(
+        config
+        | {
+            "public_budget_status_socket": "/tmp/fixture.sock",
+            "public_budget_status_uid": os.getuid(),
+        }
+    )
+    assert str(seen[-1][1]["budget_observer"].socket_path) == "/tmp/fixture.sock"
     del config["reply_thread_id"]
     module._runtime(config)
     assert seen[-1][1]["transport"].reply_thread_id is None
