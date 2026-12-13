@@ -89,7 +89,7 @@ based_on — 1–8 ID видимых событий, которые действ
 """
 
 
-def decode(raw):
+def decode(raw, schema=SCHEMA):
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -102,7 +102,7 @@ def decode(raw):
         if type(raw) is not str or len(raw.encode()) > MAX_FRAME_BYTES:
             raise ValueError("invalid size")
         value = json.loads(raw, object_pairs_hook=unique)
-        validate(value, SCHEMA)
+        validate(value, schema)
         return value
     except (ValueError, ValidationError):
         raise ModelFailure("invalid_output") from None
@@ -110,6 +110,10 @@ def decode(raw):
 
 class Sol:
     kind = "sol"
+    version = VERSION
+    schema = SCHEMA
+    instructions = INSTRUCTIONS
+    format_name = "continuity_decision_v1"
 
     def __init__(self, responses, *, stopped, max_calls):
         if type(max_calls) is not int or not 1 <= max_calls <= 60:
@@ -141,7 +145,7 @@ class Sol:
                 "stop_path",
                 "max_calls",
             }
-            or config["version"] != VERSION
+            or config["version"] != cls.version
             or config["experiment_root"] != str(Path(root).resolve(strict=True))
         ):
             raise ValueError("invalid experiment activation")
@@ -168,7 +172,7 @@ class Sol:
             raw = self.responses.create(
                 model="gpt-6.1-sol",
                 input=[
-                    dict(role="system", content=INSTRUCTIONS),
+                    dict(role="system", content=self.instructions),
                     dict(role="user", content=json.dumps(frame, ensure_ascii=False)),
                 ],
                 tools=[],
@@ -179,9 +183,9 @@ class Sol:
                 text=dict(
                     format=dict(
                         type="json_schema",
-                        name="continuity_decision_v1",
+                        name=self.format_name,
                         strict=True,
-                        schema=SCHEMA,
+                        schema=self.schema,
                     )
                 ),
             )
@@ -203,4 +207,4 @@ class Sol:
             for part in getattr(item, "content", ()):
                 if getattr(part, "type", None) == "refusal":
                     raise ModelFailure("refused")
-        return decode(getattr(raw, "output_text", None))
+        return decode(getattr(raw, "output_text", None), self.schema)

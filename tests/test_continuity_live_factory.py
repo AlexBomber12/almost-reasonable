@@ -134,3 +134,24 @@ def test_missing_broker_and_stop_prevent_sdk_requests(setup):
     assert lab.step("stopped", "post", model)["error"] == "stopped"
     assert budget.snapshot("private_sol") == before
     assert responses.requests == []
+
+
+def test_habitat_bound_broker_and_restart(setup):
+    from app.habitat import Habitat, HabitatSol
+    from datetime import UTC, datetime
+
+    lab, budget, activation, settings, responses, calls = setup
+    home = Habitat.create(lab.root.parent / "habitat")
+    activation.chmod(0o600)
+    activation.write_text(
+        json.dumps(
+            settings | dict(version=home.version, experiment_root=str(home.root))
+        )
+    )
+    activation.chmod(0o400)
+    model = HabitatSol.from_config(activation, home.root)
+    result = home.cycle(datetime.now(UTC), model)
+    assert result["error"] == "invalid_output"
+    assert len(responses.requests) == 1
+    assert budget.snapshot("private_sol")["attempts"] == 1
+    assert not budget.reserve("private_sol", "habitat-pilot-v1-1")

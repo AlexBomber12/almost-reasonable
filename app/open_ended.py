@@ -62,6 +62,9 @@ class OpenEnded(Lab):
         ]
         return super()._validate(db, value, frame | {"memory": memory})
 
+    def _frame_fields(self, db):
+        return {}
+
     def _context(self, db, event):
         row = db.execute("SELECT * FROM events WHERE id=?", (event,)).fetchone()
         if row is None:
@@ -123,6 +126,7 @@ class OpenEnded(Lab):
             sources=list(selected.values()),
             omitted_events=total - len(selected),
             omitted_states=len(memory),
+            **self._frame_fields(db),
         )
 
         def fits():
