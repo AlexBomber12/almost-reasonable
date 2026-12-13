@@ -77,12 +77,16 @@ def test_habitat_browser():
                             turns=[]
                             if len(sent) < 2
                             else [
+                                *[
+                                    dict(text="Ранее", status="reply", answer="Ответ")
+                                    for _ in range(16)
+                                ],
                                 dict(
                                     text="Почему?",
                                     post="Почему море светится?",
                                     status="reply",
                                     answer="Проверяю источники.",
-                                )
+                                ),
                             ],
                             control=dict(
                                 stopped=False,
@@ -127,6 +131,16 @@ def test_habitat_browser():
             page.locator("#burger").click()
             page.locator("#posts").get_by_text("Новый вопрос", exact=True).click()
             expect(page.get_by_text("Причина", exact=True)).to_be_visible()
+            pane = page.locator(".scroll")
+            assert pane.evaluate("el => el.scrollHeight > el.clientHeight + 200")
+            pane.evaluate("el => el.scrollTop = 73")
+            last = page.locator("#feed article").last.element_handle()
+            page.locator("#refresh").click()
+            last.wait_for_element_state("hidden")
+            expect(page.locator("#feed article").last).to_have_text(
+                "Проверяю источники."
+            )
+            assert abs(pane.evaluate("el => el.scrollTop") - 73) < 2
             page.locator("textarea").fill("Вопрос")
             page.locator("#consent").check()
             page.locator("#send").click()

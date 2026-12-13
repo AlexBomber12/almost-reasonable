@@ -498,6 +498,13 @@
       else put($("feed"), "small", labels[turn.status] || "Ответ недоступен");
     }
   }
+  let suspendedPosition;
+  function readingPosition() {
+    return {
+      top: pane.scrollTop,
+      following: pane.scrollHeight - pane.clientHeight - pane.scrollTop < 4,
+    };
+  }
   async function refresh(remaining = 30) {
     if (sending) {
       if (root.hidden) timer = setTimeout(() => refresh(), 500);
@@ -508,10 +515,15 @@
     try {
       const data = await request("/api/history");
       if (current !== generation || document.hidden) return;
+      const position = suspendedPosition || readingPosition();
+      suspendedPosition = null;
+      const firstLoad = !initialized;
       $("feed").replaceChildren();
       render(data);
       root.hidden = false;
-      if (turns.length) pane.scrollTop = pane.scrollHeight;
+      const follow = firstLoad ? !selected : position.following;
+      pane.scrollTop =
+        follow && turns.length ? pane.scrollHeight : position.top;
       $("notice").textContent = pending
         ? "Проверьте доставку с прежним идентификатором."
         : "";
@@ -548,6 +560,8 @@
         editor.value = "";
         $("send").innerHTML = icon("up");
         $("send").setAttribute("aria-label", "Отправить");
+        if (data.action === "send" && !root.hidden)
+          pane.scrollTop = pane.scrollHeight;
         drafts.delete(currentKey);
         if (data.action === "erase") drafts.clear();
         resize();
@@ -641,6 +655,7 @@
   window.addEventListener("pageshow", () => refresh());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      suspendedPosition ??= readingPosition();
       generation++;
       clearTimeout(timer);
       $("feed").replaceChildren();
