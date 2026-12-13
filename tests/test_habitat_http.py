@@ -104,3 +104,25 @@ def test_loopback_only_and_clean_exit(web, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         runpy.run_module("app.private_web.habitat", run_name="__main__")
     assert exc.value.code == 0
+
+
+def test_combined_access_is_explicit_and_session_bound(web):
+    home, auth, cfg = web
+    portal = Portal(home, owner_participant="a")
+    app = HabitatApplication(auth, portal, cfg)
+    a, b = Browser(app), Browser(app)
+    assert a.login("alice", "synthetic-passphrase")[0].startswith("303")
+    assert b.login("bob", "synthetic-passphrase")[0].startswith("303")
+    assert "management" in json.loads(request(a)[2])
+    assert "management" not in json.loads(request(b, "bob")[2])
+    assert request(b, "alice", {"action": "stop"})[0].startswith("409")
+    assert request(b, "bob", {"action": "stop"})[0].startswith("400")
+    assert not home.status()["stopped"]
+    assert json.loads(request(a, data={"action": "stop"})[2])["stopped"]
+    assert request(b, "bob", {"action": "resume"})[0].startswith("400")
+    assert not json.loads(request(a, data={"action": "resume"})[2])["stopped"]
+    msg = dict(action="send", id="m", post=None, text="PRIVATE-A", confirmed=True)
+    assert request(a, data=msg)[0].startswith("200")
+    assert b"PRIVATE-A" in request(a)[2]
+    assert b"PRIVATE-A" not in request(b, "bob")[2]
+    assert "management" not in json.loads(request(login(web))[2])

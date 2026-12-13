@@ -21,11 +21,11 @@ def test_habitat_browser():
 
             def route(r):
                 path = r.request.url.split("chat.test/", 1)[1]
-                if path in ("chat", "owner"):
+                if path in ("chat", "owner", "combined"):
                     html = document(
                         "Almost Reasonable",
                         '<main id="habitat" data-mode="'
-                        + path
+                        + ("chat" if path == "combined" else path)
                         + '" data-account="alice" data-csrf="fixture">'
                         + (root / "habitat.html").read_text(encoding="utf-8")
                         + "</main>",
@@ -53,6 +53,26 @@ def test_habitat_browser():
                 elif path == "api/history":
                     r.fulfill(
                         json=dict(
+                            **(
+                                {
+                                    "management": dict(
+                                        control=dict(
+                                            stopped=False, queued=0, inherited_posts=1
+                                        ),
+                                        decisions=[
+                                            dict(
+                                                action="draft",
+                                                text="Новый вопрос",
+                                                reason="Причина",
+                                                operation="d",
+                                                at="2026-01-03T19:31:00Z",
+                                            )
+                                        ],
+                                    )
+                                }
+                                if r.request.frame.url.endswith("/combined")
+                                else {}
+                            ),
                             posts=[dict(id="p", text="Почему море светится?")],
                             turns=[]
                             if len(sent) < 2
@@ -88,6 +108,12 @@ def test_habitat_browser():
             page.route("https://chat.test/**", route)
             page.goto("https://chat.test/chat")
             page.get_by_text("Почему море светится?", exact=True).click()
+            expect(page.locator("#control")).to_be_hidden()
+            page.locator(".readmore").click()
+            expect(page.locator("#sheet")).to_contain_text("Почему море светится?")
+            page.keyboard.press("Escape")
+            page.locator("#save").click()
+            expect(page.locator("#save")).to_have_attribute("aria-pressed", "true")
             page.locator("textarea").fill("Почему?")
             page.locator("#consent").check()
             page.locator("#send").click()
@@ -97,6 +123,22 @@ def test_habitat_browser():
             assert sent[0] == sent[1] and sent[0]["post"] == "p"
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.goto("https://chat.test/combined")
+            page.locator("#burger").click()
+            page.locator("#posts").get_by_text("Новый вопрос", exact=True).click()
+            expect(page.get_by_text("Причина", exact=True)).to_be_visible()
+            page.locator("textarea").fill("Вопрос")
+            page.locator("#consent").check()
+            page.locator("#send").click()
+            expect(page.locator("textarea")).to_have_value("")
+            assert sent[-1]["post"] is None
+            assert "Новый вопрос" in sent[-1]["text"]
+            page.locator("#control").click()
+            page.locator("#switch").click()
+            expect(page.locator("#switch")).to_be_enabled()
+            assert sent[-1] == {"action": "stop"}
+            page.keyboard.press("Escape")
+            expect(page.locator("#compose")).to_be_visible()
             page.goto("https://chat.test/owner")
             expect(
                 page.get_by_text("Пока недостаточно данных.", exact=True)

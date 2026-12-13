@@ -1,12 +1,17 @@
 (() => {
-  const root = document.querySelector('#habitat');
+  const root = document.querySelector("#habitat");
   if (!root) return;
-  const $ = id => document.getElementById(id);
-  const owner = root.dataset.mode === 'owner';
-  const editor = root.querySelector('textarea');
+  const $ = (id) => document.getElementById(id);
+  const owner = root.dataset.mode === "owner";
+  const editor = root.querySelector("textarea");
   const account = root.dataset.account;
-  let selected = null, pending = null, generation = 0, timer, stopped, sending = false;
-  const put = (parent, tag, text, cls = '') => {
+  let selected = null,
+    pending = null,
+    generation = 0,
+    timer,
+    stopped,
+    sending = false;
+  const put = (parent, tag, text, cls = "") => {
     const node = document.createElement(tag);
     node.className = cls;
     node.textContent = text;
@@ -14,175 +19,633 @@
     return node;
   };
   const labels = {
-    queued:'В очереди', running:'Готовится ответ', unknown:'Результат не подтверждён. Повтор может создать второй запрос.',
-    no_action:'Агент решил не отвечать', budget_blocked:'Недостаточно бюджета', operation_limit:'Достигнут предел пилота',
-    stopped:'Работа остановлена', timeout:'Истекло время ожидания', invalid_output:'Ответ не прошёл проверку',
-    context_full:'Обязательная история не поместилась', decided:'Решение сохранено', failed:'Ошибка обработки',
-    research:'Вопрос для исследования', draft:'Черновик', reply:'Ответ'
+    queued: "В очереди",
+    running: "Готовится ответ",
+    unknown: "Результат не подтверждён. Повтор может создать второй запрос.",
+    no_action: "Агент решил не отвечать",
+    budget_blocked: "Недостаточно бюджета",
+    operation_limit: "Достигнут предел вызовов",
+    stopped: "Работа остановлена",
+    timeout: "Истекло время ожидания",
+    invalid_output: "Ответ не прошёл проверку",
+    context_full: "Обязательная история не поместилась",
+    decided: "Решение сохранено",
+    failed: "Ошибка обработки",
+    research: "Вопрос для исследования",
+    draft: "Черновик",
+    reply: "Ответ",
   };
-  const date = value => value ? new Date(value).toLocaleString('ru-RU') : '—';
+  const date = (value) =>
+    value ? new Date(value).toLocaleString("ru-RU") : "—";
   function invalidate() {
     generation++;
     clearTimeout(timer);
     root.replaceChildren();
-    location.replace('/login');
+    location.replace("/login");
   }
   async function request(url, data) {
     const response = await fetch(url, {
-      method:data ? 'POST' : 'GET', cache:'no-store', credentials:'same-origin',
-      headers:{'X-Chat-Account':account, 'X-CSRF-Token':root.dataset.csrf,'Content-Type':'application/json'},
-      body:data ? JSON.stringify(data) : undefined,signal:AbortSignal.timeout(12000)
+      method: data ? "POST" : "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {
+        "X-Chat-Account": account,
+        "X-CSRF-Token": root.dataset.csrf,
+        "Content-Type": "application/json",
+      },
+      body: data ? JSON.stringify(data) : undefined,
+      signal: AbortSignal.timeout(12000),
     });
-    if ([401,403,409].includes(response.status)) invalidate();
-    if (!response.ok) throw new Error('unavailable');
+    if ([401, 403, 409].includes(response.status)) invalidate();
+    if (!response.ok) throw new Error("unavailable");
     return response.json();
   }
-  function choose(post) {
-    if (pending) return;
-    selected = post;
-    $('subject').hidden = !post;
-    $('subject').querySelector('span').textContent = post ? (post.simulated?'Симуляция · ':'')+post.text : '';
-    editor.focus();
+  const icons = {
+    refresh: "M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3m-1 5a8 8 0 0 0 15 3",
+    x: "M6 6l12 12M6 18L18 6",
+    chat: "M20 11.5a8.6 8.6 0 0 1-12 8L3 21l1.5-5A8.6 8.6 0 1 1 20 11.5Z",
+    mark: "M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17L6 21Z",
+    search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+    gear: "M10 2h4l.7 2.5 2 .9 2.4-1.1 2.1 3.5-2 2 .2 3.3 2 2-2.1 3.7-2.5-1-2 .9L14 22h-4l-.7-3-2-.9-2.5 1-2-3.6 2-2v-3L2.7 8.3l2-3.6 2.5 1 2-.9Z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0",
+    menu: "M3 6h18M3 12h18M3 18h18",
+    moon: "M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z",
+    sun: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
+    control:
+      "M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 0-6 0 3 3 0 1 0 6 0M18 17a3 3 0 1 0-6 0 3 3 0 1 0 6 0",
+    up: "M12 20V4m-7 7 7-7 7 7",
+    lock: "M6 10V8a6 6 0 0 1 12 0v2M5 10h14v11H5Z M12 14v3",
+    link: "M9 15l6-6m-2-3 2-2a4 4 0 0 1 6 6l-3 3M6 11l-3 3a4 4 0 0 0 6 6l2-2",
+    chev: "M9 6l6 6-6 6",
+    pencil: "M4 16L17 3l4 4L8 20l-5 1ZM14 6l4 4",
+    arrow: "M3 12h17m-6-6 6 6-6 6",
+    tick: "M4 13l5 5L20 6",
+  };
+  function icon(name) {
+    return name === "logo"
+      ? '<svg aria-hidden="true" class="logo" viewBox="0 0 42 42">' +
+          Array.from(
+            { length: 13 },
+            (_, i) =>
+              '<ellipse cx="21" cy="21" rx="8" ry="19" transform="rotate(' +
+              (i * 180) / 13 +
+              ' 21 21)"/>',
+          ).join("") +
+          "</svg>"
+      : '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+          icons[name] +
+          '"/></svg>';
   }
+  document
+    .querySelectorAll("[data-icon]")
+    .forEach((e) => e.insertAdjacentHTML("afterbegin", icon(e.dataset.icon)));
+  function art(index) {
+    let a =
+      '<svg class="art" viewBox="0 0 360 218" preserveAspectRatio="xMidYMid slice" aria-hidden="true">';
+    a +=
+      '<g opacity=".18" stroke-width=".75" stroke-dasharray="2 5"><path d="M22 109H360M177 0V218M91 0V218M263 0V218M22 36H360M22 182H360"/></g>';
+    for (let j = 0; j < 39; j++) {
+      let t = j / 38,
+        angle = -36 + index * 38,
+        rx = 126 - t * 63,
+        ry = 45 + t * 41;
+      a +=
+        '<ellipse cx="' +
+        (193 + 16 * Math.sin(t * 5)) +
+        '" cy="109" rx="' +
+        rx +
+        '" ry="' +
+        ry +
+        '" stroke-width=".95" opacity=".8" transform="rotate(' +
+        (angle + 122 * t) +
+        ' 193 109)"/>';
+    }
+    return (
+      a +
+      '<path d="M66 179L304 29" stroke="var(--accent)" opacity=".7"/><g stroke="none" fill="var(--accent)"><circle cx="66" cy="179" r="4"/><circle cx="304" cy="29" r="6"/><circle cx="193" cy="99" r="3.5"/></g></svg>'
+    );
+  }
+  const q = (s) => root.querySelector(s),
+    pane = q(".scroll"),
+    search = q(".search");
+  const saved = new Set(),
+    drafts = new Map();
+  let filter = false,
+    records = [],
+    turns = [],
+    currentKey = null,
+    initialized = false;
+  function short(text, n) {
+    if (text.length <= n) return text;
+    const head = Array.from(text).slice(0, n).join("");
+    const end = head.lastIndexOf(" ");
+    return (end > n * 0.65 ? head.slice(0, end) : head).trimEnd() + "…";
+  }
+  const title = (item) =>
+    short(
+      (item.text || labels[item.action] || item.reason || "Запись").split(
+        "\n",
+      )[0],
+      55,
+    );
+  const kind = (item) =>
+    item.operation
+      ? labels[item.action] || "Решение"
+      : item.simulated
+        ? "Симуляция"
+        : "Threads";
+  const key = (item) =>
+    item.operation ? "decision:" + item.operation : "post:" + item.id;
+  const dark = () => {
+    const night =
+      document.documentElement.dataset.theme === "dark" ||
+      (!document.documentElement.dataset.theme &&
+        matchMedia("(prefers-color-scheme: dark)").matches);
+    document.body.classList.toggle("dark", night);
+    $("theme").innerHTML = icon(night ? "sun" : "moon");
+    $("theme").setAttribute(
+      "aria-label",
+      night ? "Светлая тема" : "Тёмная тема",
+    );
+  };
+  q(".theme-toggle").addEventListener("click", dark);
+  $("theme").onclick = () => q(".theme-toggle").click();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", dark);
+  dark();
+  q(".initial").textContent = account[0].toUpperCase();
+  q(".profile b").textContent = account;
+  function panel(on) {
+    $("rail").classList.toggle("open", on);
+    q(".workspace").inert = on;
+    if (on) $("close").focus();
+  }
+  $("burger").onclick = () => panel(true);
+  $("close").onclick = () => panel(false);
+  matchMedia("(max-width:780px)").onchange = () => panel(false);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") panel(false);
+  });
+  document.querySelectorAll("dialog").forEach((d) => {
+    d.querySelector("button").onclick = () => d.close();
+    d.onclick = (e) => {
+      if (e.target === d) d.close();
+    };
+  });
+  $("prefs").onclick = () => $("settings").showModal();
+  $("control").onclick = () => $("management").showModal();
+  function list() {
+    const rail = $("posts");
+    rail.replaceChildren();
+    $("star").classList.toggle("active", filter);
+    $("chat").classList.toggle("active", !selected && !filter);
+    $("heading").textContent = filter
+      ? "Сохранённое"
+      : owner
+        ? "Решения"
+        : "Записи";
+    for (const item of records) {
+      if (filter && !saved.has(key(item))) continue;
+      if (
+        ![item.text, item.reason, kind(item)]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.value.trim().toLowerCase())
+      )
+        continue;
+      const button = put(rail, "button", "", "record");
+      button.disabled = !!pending || sending;
+      const line = put(button, "div", "", "itemhead");
+      put(line, "span", kind(item), item.action === "draft" ? "badge" : "");
+      if (item.at)
+        put(
+          line,
+          "span",
+          new Date(item.at).toLocaleDateString("ru-RU", {
+            day: "numeric",
+            month: "short",
+          }),
+        );
+      put(button, "strong", title(item));
+      if (currentKey === key(item)) {
+        button.classList.add("active");
+        button.setAttribute("aria-current", "true");
+      }
+      button.onclick = () => choose(item);
+    }
+    if (!rail.children.length)
+      put(
+        rail,
+        "p",
+        search.value
+          ? "Записей не найдено"
+          : filter
+            ? "Здесь будут закладки до закрытия страницы."
+            : "Записей пока нет.",
+        "empty",
+      );
+    $("save").hidden = !selected;
+    $("save").setAttribute("aria-pressed", String(saved.has(currentKey)));
+    $("save").setAttribute(
+      "aria-label",
+      saved.has(currentKey) ? "Убрать из сохранённого" : "Сохранить запись",
+    );
+  }
+  $("star").onclick = () => {
+    filter = !filter;
+    search.value = "";
+    list();
+  };
+  $("save").onclick = () => {
+    if (saved.has(currentKey)) saved.delete(currentKey);
+    else saved.add(currentKey);
+    list();
+  };
+  $("find").onclick = () => {
+    search.hidden = !search.hidden;
+    search.value = "";
+    list();
+    if (!search.hidden) search.focus();
+  };
+  search.oninput = list;
+  $("chat").onclick = () => {
+    filter = false;
+    search.value = "";
+    choose(null);
+  };
+  $("unlink").onclick = () => choose(null);
+  function choose(item) {
+    if (pending || sending) return;
+    drafts.set(currentKey, editor.value);
+    selected = item;
+    currentKey = item ? key(item) : null;
+    editor.value = drafts.get(currentKey) || "";
+    panel(false);
+    display();
+    pane.scrollTop = item ? 0 : pane.scrollHeight;
+  }
+  function read() {
+    const item = selected;
+    $("modalTitle").textContent = kind(item);
+    q(".full").textContent = item.text || item.reason;
+    const sources = $("sources");
+    sources.replaceChildren();
+    if (item.reason && item.text) put(sources, "p", item.reason);
+    if (item.receipt)
+      put(sources, "small", "Получено подтверждение симулятора");
+    if (item.sources?.length || item.changes?.length) {
+      const more = put(sources, "details", "");
+      put(more, "summary", "Источники и изменения");
+      for (const source of item.sources || []) {
+        put(more, "small", source.source || source.kind);
+        put(more, "p", source.text);
+      }
+      for (const change of item.changes || [])
+        put(more, "p", change.text + " · версия " + change.revision);
+    }
+    $("discuss").hidden = owner;
+    $("sheet").showModal();
+    $("sheet").scrollTop = 0;
+  }
+  $("discuss").onclick = () => {
+    $("sheet").close();
+    editor.focus();
+  };
+  function display() {
+    list();
+    $("trail").textContent = owner
+      ? "Решения агента"
+      : selected
+        ? "Записи   /   Обсуждение"
+        : "Личный чат";
+    const reading = $("reading"),
+      suggest = q(".suggest");
+    reading.replaceChildren();
+    suggest.replaceChildren();
+    $("subject").hidden = !selected;
+    q("#subject span").textContent = selected ? title(selected) : "";
+    editor.placeholder = selected
+      ? "Спросить об этой записи…"
+      : "Написать сообщение…";
+    if (selected) {
+      const item = selected;
+      const first = (item.text || "").split(/\n/)[0];
+      const paper = put(reading, "article", "", "paper");
+      const cover = put(paper, "div", "", "cover");
+      cover.innerHTML = art(records.indexOf(item) % 3);
+      const meta = put(cover, "div", "", "row meta");
+      put(meta, "span", kind(item), item.action === "draft" ? "badge" : "");
+      if (item.at)
+        put(
+          meta,
+          "span",
+          "· " +
+            (first.length > 58
+              ? new Date(item.at).toLocaleTimeString("ru-RU", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : date(item.at)),
+        );
+      const headline =
+        first.length <= 58
+          ? first
+          : item.at
+            ? "Запись от " +
+              new Date(item.at).toLocaleDateString("ru-RU", {
+                day: "numeric",
+                month: "long",
+              })
+            : "Из архива";
+      put(cover, "h1", headline || kind(item));
+      const copy = put(paper, "div", "", "copy");
+      if (item.text && headline !== item.text)
+        put(
+          copy,
+          "p",
+          short(
+            first === headline ? item.text.slice(first.length).trim() : first,
+            220,
+          ),
+          "excerpt",
+        );
+      const more = put(
+        copy,
+        "button",
+        item.operation ? "Подробнее" : "Читать целиком",
+        "readmore",
+      );
+      more.insertAdjacentHTML("beforeend", icon("arrow"));
+      more.onclick = read;
+      if (item.reason) {
+        const note = put(reading, "div", "", "note");
+        note.innerHTML = icon("logo");
+        const explanation = put(note, "div", "");
+        put(explanation, "b", "Основание решения");
+        put(explanation, "p", item.reason);
+      }
+    } else if (!turns.length) {
+      const welcome = put(reading, "div", "", "welcome");
+      welcome.innerHTML = icon("logo");
+      put(welcome, "h1", owner ? "Решений пока нет" : "О чём поговорим?");
+      if (!owner)
+        put(welcome, "p", "Задайте вопрос или выберите запись в меню.");
+    }
+    if (!owner)
+      for (const text of selected
+        ? ["Объясни проще", "Что ты думаешь об этом сейчас?"]
+        : ["Что тебя сейчас интересует?", "Что ты хочешь изучить?"]) {
+        const b = put(suggest, "button", text);
+        b.type = "button";
+        b.onclick = () => {
+          if (!pending && !sending) {
+            editor.value += (editor.value ? " " : "") + text;
+            editor.focus();
+            resize();
+          }
+        };
+      }
+    resize();
+  }
+  function resize() {
+    editor.rows = Math.min(
+      4,
+      Math.max(
+        1,
+        editor.value.split("\n").length,
+        Math.ceil(editor.value.length / Math.max(22, editor.clientWidth / 9)),
+      ),
+    );
+  }
+  editor.oninput = resize;
+  editor.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $("compose").requestSubmit();
+    }
+  };
+  function render(data) {
+    const management = owner ? data : data.management;
+    $("control").hidden = owner || !management;
+    $("chat").hidden = owner;
+    $("private").hidden = owner;
+    turns = data.turns || [];
+    records = [
+      ...(management?.decisions || []).map((item, i) => ({
+        ...item,
+        operation: item.operation || String(i + 1),
+      })),
+      ...(owner ? [] : data.posts || []),
+    ];
+    if (management) renderOwner(management);
+    if (!initialized) {
+      currentKey = records[0]?.operation ? key(records[0]) : null;
+      initialized = true;
+    }
+    selected = records.find((item) => key(item) === currentKey) || null;
+    if (!management) {
+      $("management").close();
+      $("metrics").replaceChildren();
+      stopped = undefined;
+      $("wake").textContent = $("status").textContent = "";
+    }
+    if (!selected && currentKey && !pending) {
+      currentKey = null;
+      editor.value = drafts.get(null) || "";
+    }
+    display();
+    if (!owner) renderChat(data);
+  }
+
   function renderOwner(data) {
     const c = data.control;
     stopped = c.stopped;
-    $('switch').textContent = stopped ? 'Возобновить' : 'Остановить';
-    $('switch').classList.toggle('resume',stopped);
-    $('metrics').replaceChildren();
-    for (const [title,value] of [
-      ['Управление',stopped ? 'Остановлено' : 'Запуск разрешён'],
-      ['Последняя проверка', date(c.observed)],
-      ['Следующая возможность',c.next_wake === null ? 'Пауза до события' : date(c.next_wake)],
-      ['Последнее публичное решение', date(c.last_public)],
-      ['Операции с бюджетом OpenAI', c.project_operations||0],
-      ['Операции с лимитом вызовов', c.pilot_slots||0],
-      ['Неизвестный исход', c.unknown||0],['Ошибки', c.failed||0],
-      ['Отправка в Threads','Отключена'],
-      ['В очереди',c.queued],['Архив профиля',c.inherited_posts],
-      ['Последняя операция',labels[c.last_status] || c.last_status || '—']
+    $("status").textContent = stopped ? "Остановлен" : "Запуск разрешён";
+    $("wake").textContent = c.next_wake ? date(c.next_wake) : "По событию";
+    $("switch").textContent = stopped ? "Возобновить" : "Остановить";
+    $("switch").classList.toggle("resume", stopped);
+    $("metrics").replaceChildren();
+    for (const [title, value] of [
+      ["Управление", stopped ? "Остановлено" : "Запуск разрешён"],
+      ["Последняя проверка", date(c.observed)],
+      [
+        "Следующая возможность",
+        c.next_wake === null ? "Пауза до события" : date(c.next_wake),
+      ],
+      ["Последнее публичное решение", date(c.last_public)],
+      ["Операции с бюджетом OpenAI", c.project_operations || 0],
+      ["Операции с лимитом вызовов", c.pilot_slots || 0],
+      ["Неизвестный исход", c.unknown || 0],
+      ["Ошибки", c.failed || 0],
+      ["Отправка в Threads", "Отключена"],
+      ["В очереди", c.queued],
+      ["Архив профиля", c.inherited_posts],
+      ["Последняя операция", labels[c.last_status] || c.last_status || "—"],
     ]) {
-      put($('metrics'),'dt',title);
-      put($('metrics'),'dd',value);
-    }
-    for (const item of data.decisions) {
-      const row = put($('feed'),'article','', 'record');
-      put(row,'small',date(item.at)+' · '+(labels[item.action]||item.action));
-      put(row,'div',item.text);
-      put(row,'small','Основание в момент выбора');
-      put(row,'div',item.reason);
-      if (item.receipt) put(row,'small','Получено подтверждение симулятора');
-      const more=put(row,'details','');
-      put(more,'summary','Источники и изменения');
-      for (const source of item.sources||[]) {
-        put(more,'small',source.source||source.kind);
-        put(more,'div',source.text);
-      }
-      for (const change of item.changes||[]) put(more,'p',change.text+' · версия '+change.revision);
+      put($("metrics"), "dt", title);
+      put($("metrics"), "dd", value);
     }
   }
   function renderChat(data) {
-    $('posts').replaceChildren();
-    $('memory').replaceChildren();
-    for (const note of data.memory||[]) put($('memory'),'p',note.text+' · версия '+note.revision);
-    if (!data.memory?.length) put($('memory'),'small','Личных записей пока нет.');
-    if (!data.posts.length) put($('posts'),'small','В архиве пока нет записей.');
-    for (const post of data.posts) {
-      const button = put($('posts'),'button',(post.simulated?'Симуляция · ':'')+post.text);
-      button.onclick = () => choose(post);
-    }
-    if (!data.turns.length) put($('feed'),'small','Начните разговор или выберите пост из архива.');
+    $("memory").replaceChildren();
+    for (const note of data.memory || [])
+      put($("memory"), "p", note.text + " · версия " + note.revision);
+    if (!data.memory?.length)
+      put($("memory"), "small", "Личных записей пока нет.");
     for (const turn of data.turns) {
-      const question=put($('feed'),'article','','mine');
-      if (turn.post) put(question,'small','К записи «'+turn.post+'»');
-      put(question,'div',turn.text);
-      if (turn.answer) put($('feed'),'article',turn.answer);
-      else put($('feed'),'small',labels[turn.status] || 'Ответ недоступен');
+      const question = put($("feed"), "article", "", "bubble");
+      if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
+      put(question, "div", turn.text);
+      if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
+      else put($("feed"), "small", labels[turn.status] || "Ответ недоступен");
     }
-    $('feed').scrollTop = $('feed').scrollHeight;
   }
-  async function refresh(remaining=30) {
-    if (sending) { if (root.hidden) timer=setTimeout(()=>refresh(),500); return; }
+  async function refresh(remaining = 30) {
+    if (sending) {
+      if (root.hidden) timer = setTimeout(() => refresh(), 500);
+      return;
+    }
     clearTimeout(timer);
     const current = ++generation;
     try {
-      const data = await request('/api/history');
+      const data = await request("/api/history");
       if (current !== generation || document.hidden) return;
-      root.hidden=false;
-      $('feed').replaceChildren();
-      if (owner) renderOwner(data); else renderChat(data);
-      $('notice').textContent = pending ? 'Проверьте доставку с прежним идентификатором.' : '';
-      if (!owner && data.turns.some(t=>['queued','running'].includes(t.status))) {
-        if (remaining > 0) timer = setTimeout(()=>refresh(remaining-1),2000);
-        else $('notice').textContent = 'Ответ ещё не получен. Нажмите «Обновить» для проверки.';
+      $("feed").replaceChildren();
+      render(data);
+      root.hidden = false;
+      if (turns.length) pane.scrollTop = pane.scrollHeight;
+      $("notice").textContent = pending
+        ? "Проверьте доставку с прежним идентификатором."
+        : "";
+      if (
+        !owner &&
+        data.turns.some((t) => ["queued", "running"].includes(t.status))
+      ) {
+        if (remaining > 0)
+          timer = setTimeout(() => refresh(remaining - 1), 2000);
+        else
+          $("notice").textContent =
+            "Ответ ещё не получен. Нажмите «Обновить» для проверки.";
       }
     } catch {
-      if (current===generation && root.hidden && !document.hidden) return invalidate();
-      if (current===generation) $('notice').textContent='Не удалось обновить данные.';
+      if (current === generation && root.hidden && !document.hidden)
+        return invalidate();
+      if (current === generation)
+        $("notice").textContent = "Не удалось обновить данные.";
     }
   }
   async function mutate(data) {
     if (sending) return;
-    sending=true;
+    sending = true;
     generation++;
     clearTimeout(timer);
-    $('send').disabled=true;
+    $("send").disabled = true;
+    $("switch").disabled = true;
+    $("erase").disabled = true;
     try {
-      await request('/api/messages',data);
-      if (!owner) {
-        pending=null;
-        editor.readOnly=false;
-        editor.value='';
-        $('send').textContent='Отправить';
-        choose(null);
-        if (data.action==='erase') $('consent').checked=false;
+      await request("/api/messages", data);
+      if (!owner && !["stop", "resume"].includes(data.action)) {
+        pending = null;
+        editor.readOnly = false;
+        editor.value = "";
+        $("send").innerHTML = icon("up");
+        $("send").setAttribute("aria-label", "Отправить");
+        drafts.delete(currentKey);
+        if (data.action === "erase") drafts.clear();
+        resize();
+        if (data.action === "erase") $("consent").checked = false;
       }
     } catch {
-      if (pending) $('send').textContent='Проверить отправку';
-      $('notice').textContent='Действие не подтверждено. Обновите данные и повторите проверку.';
+      if (pending) {
+        $("send").textContent = "Проверить отправку";
+        $("send").setAttribute("aria-label", "Проверить отправку");
+      }
+      $("notice").textContent =
+        "Действие не подтверждено. Обновите данные и повторите проверку.";
       return;
-    } finally {sending=false; $('send').disabled=false;}
+    } finally {
+      sending = false;
+      $("erase").disabled = false;
+      $("switch").disabled = false;
+      $("send").disabled = false;
+    }
     refresh();
   }
-  $('archive').hidden=owner;
-  $('controls').hidden=!owner;
-  $('compose').hidden=owner;
+
+  $("compose").hidden = owner;
   if (owner) {
-    $('title').textContent='Публичные решения';
-    $('subtitle').textContent='Теневой режим. Намерение исследовать или опубликовать ещё не подтверждает действие.';
+    $("management").classList.add("standalone");
+    $("management").querySelector(".icon").hidden = true;
+    $("management").setAttribute("open", "");
+    const width = matchMedia("(max-width:780px)");
+    function positionControls() {
+      if (width.matches)
+        q(".workspace").insertBefore($("management"), q(".dock"));
+      else $("rail").insertBefore($("management"), q("nav"));
+    }
+    width.addEventListener("change", positionControls);
+    positionControls();
+    $("control").hidden = true;
   }
-  $('compose').onsubmit = event => {
+  $("compose").onsubmit = (event) => {
     event.preventDefault();
-    if (!editor.value.trim()) return;
-    if (new TextEncoder().encode(editor.value).length>2048) {
-      $('notice').textContent='Сократите сообщение до 2048 байт.';
+    if (sending || !editor.value.trim()) return;
+    const context = selected?.operation
+      ? "К решению от " +
+        date(selected.at) +
+        " («" +
+        short(selected.text || selected.reason, 160) +
+        "»):\n"
+      : "";
+    const text = context + editor.value;
+    if (new TextEncoder().encode(text).length > 2048) {
+      $("notice").textContent = "Сократите сообщение до 2048 байт.";
       return;
     }
-    pending ??= {action:'send',id:crypto.randomUUID(),post:selected?.id||null,text:editor.value,confirmed:true};
-    editor.readOnly=true;
+    pending ??= {
+      action: "send",
+      id: crypto.randomUUID(),
+      post: selected?.id || null,
+      text,
+      confirmed: true,
+    };
+    editor.readOnly = true;
     mutate(pending);
   };
-  $('subject').querySelector('button').onclick=()=>choose(null);
-  $('switch').onclick=()=>{if (typeof stopped==='boolean') mutate({action:stopped?'resume':'stop'});};
-  $('refresh').onclick=()=>refresh();
-  $('erase').onclick=()=>{
-    if (confirm('Удалить все ваши сообщения, ответы и память в этом пилоте? Восстановить их в чате будет невозможно.'))
-      mutate({action:'erase',confirmed:true});
+
+  $("switch").onclick = () => {
+    if (typeof stopped === "boolean") {
+      if (!owner) $("management").close();
+      mutate({ action: stopped ? "resume" : "stop" });
+    }
   };
-  $('leave').onclick=async()=>{
+  $("refresh").onclick = () => refresh();
+  $("erase").onclick = () => {
+    if (
+      confirm(
+        "Удалить все ваши сообщения, ответы и память в этом диалоге? Восстановить их в чате будет невозможно.",
+      )
+    ) {
+      $("settings").close();
+      mutate({ action: "erase", confirmed: true });
+    }
+  };
+  $("leave").onclick = async () => {
     try {
-      const response=await fetch('/logout',{method:'POST',headers:{'X-CSRF-Token':root.dataset.csrf}});
+      const response = await fetch("/logout", {
+        method: "POST",
+        headers: { "X-CSRF-Token": root.dataset.csrf },
+      });
       if (response.ok) return invalidate();
     } catch {}
-    $('notice').textContent='Выход не подтверждён.';
+    $("notice").textContent = "Выход не подтверждён.";
   };
-  window.addEventListener('pageshow',()=>refresh());
-  document.addEventListener('visibilitychange',()=>{
+  window.addEventListener("pageshow", () => refresh());
+  document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       generation++;
       clearTimeout(timer);
-      $('feed').replaceChildren();
-      root.hidden=true;
+      $("feed").replaceChildren();
+      root.querySelectorAll("dialog:modal").forEach((d) => d.close());
+      root.hidden = true;
     } else {
       refresh();
     }

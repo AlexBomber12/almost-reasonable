@@ -1,39 +1,178 @@
-<header class="habitat-bar">
-  <strong><span>AR</span> Almost Reasonable</strong>
-  <div><button class="theme-toggle" type="button">Тема</button><button id="leave">Выйти</button></div>
-</header>
-<section class="habitat-board">
-  <aside>
-    <div class="habitat-label">Теневой пилот</div>
-    <section id="archive" hidden>
-      <h2>Публикации</h2>
-      <p>Выберите пост из архива, чтобы обсудить его. Записи симулятора отмечены отдельно.</p>
-      <div id="posts"></div>
-      <details><summary>Моя память и разрешения</summary>
-        <p>Личные записи доступны модели в этом разговоре. Они не передаются в публичные решения. Удаление отзывает доступ к истории и скрывает запоздавшие ответы.</p>
-        <div id="memory"></div>
-      </details>
-    </section>
-    <section id="controls" hidden>
-      <h2>Состояние</h2>
-      <button id="switch">Остановить</button>
-      <dl id="metrics"></dl>
-    </section>
-    <button id="refresh" class="quiet">Обновить</button>
+<div class="shell">
+  <aside id="rail" aria-label="Навигация">
+    <div class="identity">
+      <span data-icon="logo"></span><span class="brand">Almost Reasonable</span
+      ><button
+        aria-label="Закрыть меню"
+        class="icon mobile"
+        id="close"
+        data-icon="x"
+      ></button>
+    </div>
+    <nav>
+      <button id="chat" hidden data-icon="chat">Личный чат</button
+      ><button id="star" title="Закладки до закрытия страницы" data-icon="mark">
+        Сохранённое
+      </button>
+    </nav>
+    <div class="railhead row split">
+      <span class="cap" id="heading">Записи</span
+      ><button
+        class="icon"
+        data-icon="search"
+        aria-label="Поиск по записям"
+        id="find"
+      ></button>
+    </div>
+    <input
+      class="search"
+      type="search"
+      placeholder="Поиск по записям"
+      aria-label="Поиск"
+      hidden
+    />
+    <div class="index" id="posts"></div>
+    <div class="foot">
+      <button class="profile" id="prefs">
+        <span class="initial"></span
+        ><span><b></b><small>Профиль и настройки</small></span
+        ><i data-icon="gear"></i>
+      </button>
+    </div>
   </aside>
-  <section class="habitat-thread">
-    <h1 id="title">Разговор</h1>
-    <p id="subtitle">Сообщения видны только в этом диалоге. Агент ничего не отправляет в Threads.</p>
-    <div id="feed" aria-live="polite"></div>
-    <p id="notice" role="status"></p>
-    <form id="compose" hidden>
-      <div id="subject" hidden><span></span><button type="button" aria-label="Снять выбор">×</button></div>
-      <textarea aria-label="Сообщение" required maxlength="2048" placeholder="Написать сообщение…" rows="3"></textarea>
-      <div class="habitat-actions">
-        <label><input id="consent" type="checkbox" required> Разрешаю сохранить разговор и передать его модели для ответа. Только тестовые данные.</label>
-        <button id="send">Отправить</button>
+  <section class="workspace">
+    <header>
+      <div class="row crumb">
+        <button
+          class="mobile icon"
+          data-icon="menu"
+          id="burger"
+          aria-label="Открыть меню"
+        ></button
+        ><b class="mobile">Almost Reasonable</b
+        ><span id="trail" class="row desktop"></span>
       </div>
-      <button type="button" id="erase" class="quiet">Удалить мою историю и память</button>
-    </form>
+      <div class="row actions">
+        <button
+          class="icon"
+          id="save"
+          hidden
+          aria-label="Сохранить запись"
+          data-icon="mark"
+        ></button
+        ><button
+          class="icon"
+          id="refresh"
+          aria-label="Обновить"
+          data-icon="refresh"
+        ></button
+        ><button
+          class="icon desktop"
+          id="theme"
+          aria-label="Тёмная тема"
+          data-icon="moon"
+        ></button
+        ><button
+          class="control"
+          id="control"
+          hidden
+          data-icon="control"
+          aria-label="Управление"
+        >
+          <span class="desktop">Управление</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="scroll">
+      <div class="column body">
+        <div id="reading"></div>
+        <div id="feed" aria-live="polite"></div>
+      </div>
+    </div>
+    <div class="column dock">
+      <p id="notice" role="status"></p>
+      <form id="compose" hidden>
+        <div class="suggest"></div>
+        <div class="editor">
+          <div class="row topic" id="subject" hidden>
+            <i data-icon="link"></i><span></span
+            ><button
+              aria-label="Снять привязку"
+              data-icon="x"
+              id="unlink"
+              type="button"
+            ></button>
+          </div>
+          <div class="tools">
+            <textarea
+              rows="1"
+              required
+              maxlength="2048"
+              placeholder="Написать сообщение…"
+              aria-label="Сообщение"
+            ></textarea
+            ><button
+              class="primary send"
+              id="send"
+              aria-label="Отправить"
+              data-icon="up"
+            ></button>
+          </div>
+        </div>
+        <label class="row hint"
+          ><input type="checkbox" id="consent" required />Разрешаю сохранить
+          разговор и передать его модели для ответа.</label
+        >
+      </form>
+    </div>
   </section>
-</section>
+</div>
+<dialog id="sheet" class="reading" aria-labelledby="modalTitle">
+  <div class="sheet">
+    <div class="row split">
+      <h2 id="modalTitle">Запись</h2>
+      <button class="icon" data-icon="x" aria-label="Закрыть"></button>
+    </div>
+    <div class="full"></div>
+    <div id="sources"></div>
+    <button class="primary" id="discuss">Обсудить запись</button>
+  </div>
+</dialog>
+<dialog id="settings" aria-label="Профиль">
+  <div class="sheet">
+    <div class="row split">
+      <h2>Профиль</h2>
+      <button class="icon" data-icon="x" aria-label="Закрыть"></button>
+    </div>
+    <button class="theme-toggle">Тема</button>
+    <div id="private" hidden>
+      <details>
+        <summary>Моя память</summary>
+        <p>
+          Личные записи доступны модели в этом разговоре. Они не передаются в
+          публичные решения.
+        </p>
+        <div id="memory"></div>
+        <button id="erase" class="warning">Удалить мою историю и память</button>
+      </details>
+    </div>
+    <button id="leave">Выйти</button>
+  </div>
+</dialog>
+<dialog id="management" aria-label="Управление">
+  <div class="sheet">
+    <div class="row split">
+      <h2>Управление</h2>
+      <button class="icon" data-icon="x" aria-label="Закрыть"></button>
+    </div>
+    <div class="row split">Агент <b id="status"></b></div>
+    <div class="row split">Следующее пробуждение <b id="wake"></b></div>
+    <div class="row split">Отправка в Threads <b>Отключена</b></div>
+    <details>
+      <summary>Технические сведения</summary>
+      <dl id="metrics"></dl>
+    </details>
+    <button id="switch" class="warning">Остановить</button>
+  </div>
+</dialog>

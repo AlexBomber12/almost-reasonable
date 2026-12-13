@@ -1,4 +1,4 @@
-"""Loopback WSGI pilot. Publish each role on its own approved HTTPS origin."""
+"""Loopback web UI with optional management for one authenticated participant."""
 
 import argparse
 from html import escape
@@ -90,12 +90,18 @@ def main(argv=None, *, server_factory=make_server):
     parser.add_argument("auth_db")
     parser.add_argument("--host", required=True)
     parser.add_argument("--port", default=8790, type=int)
-    parser.add_argument("--owner", action="store_true")
+    roles = parser.add_mutually_exclusive_group()
+    roles.add_argument("--owner", action="store_true")
+    roles.add_argument(
+        "--owner-participant", help="Grant controls to this chat participant ID"
+    )
     args = parser.parse_args(argv)
     config = PrivateWebConfig(
         frozenset({args.host}), frozenset({"https://" + args.host})
     )
-    portal = Portal(Habitat(args.root), owner=args.owner)
+    portal = Portal(
+        Habitat(args.root), owner=args.owner, owner_participant=args.owner_participant
+    )
     application = HabitatApplication(AuthStore(args.auth_db), portal, config)
     server = server_factory(
         "127.0.0.1",
