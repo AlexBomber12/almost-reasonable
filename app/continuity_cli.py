@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from app.continuity_experiment import Lab, LabError
+from app.open_ended import OpenEnded
 from app.continuity_sol import Sol, decode
 
 
@@ -20,6 +21,9 @@ class Recorded:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--open-ended", action="store_true", help="isolated offline v2 journal"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("create", "event", "context", "step", "inspect", "recover"):
         command = commands.add_parser(name)
@@ -42,12 +46,13 @@ def main(argv=None):
         if name == "inspect":
             command.add_argument("scope")
     args = parser.parse_args(argv)
+    journal = OpenEnded if args.open_ended else Lab
     try:
         if args.command == "create":
-            lab = Lab.create(args.root)
+            lab = journal.create(args.root)
             result = dict(version=lab.inspect("public")["version"], live_calls=0)
         else:
-            lab = Lab(args.root)
+            lab = journal(args.root)
             if args.command == "event":
                 lab.add(
                     args.id,
@@ -65,6 +70,8 @@ def main(argv=None):
             elif args.command == "recover":
                 result = dict(interrupted=lab.recover())
             else:
+                if args.live_config and args.open_ended:
+                    raise LabError("offline_only")
                 if args.live_config and not args.allow_paid:
                     raise LabError("paid_activation_required")
                 model = (

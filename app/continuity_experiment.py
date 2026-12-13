@@ -66,6 +66,10 @@ class Lab:
     operator-selected scopes, not a replacement for production authentication.
     """
 
+    version = VERSION
+    check_private_projections = True
+    require_all_states = True
+
     @classmethod
     def create(cls, root, *, participants=("a", "b")):
         root = Path(root).absolute()
@@ -93,7 +97,7 @@ class Lab:
                 "CREATE INDEX operation_scope ON operations(scope,status);"
             )
             db.execute(
-                "INSERT INTO metadata VALUES (?,?)", (VERSION, _json(participants))
+                "INSERT INTO metadata VALUES (?,?)", (cls.version, _json(participants))
             )
         return cls(root)
 
@@ -112,7 +116,7 @@ class Lab:
                 version, participants = db.execute(
                     "SELECT version,participants FROM metadata"
                 ).fetchone()
-                if version != VERSION:
+                if version != self.version:
                     raise LabError("not_experiment")
                 self.participants = tuple(json.loads(participants))
         except sqlite3.Error:
@@ -160,20 +164,7 @@ class Lab:
             raise LabError("invalid_event_kind")
         _text(source, 512, empty=kind in {"message", "wake"})
         with self._exclusive(), self._open() as db, db:
-            if kind == "research":
-                row = db.execute(
-                    "SELECT result FROM operations WHERE id=? AND status='decided'",
-                    (parent,),
-                ).fetchone()
-                result = None if row is None else json.loads(row[0])
-                if (
-                    result is None
-                    or result["scope"] != scope
-                    or result["decision"]["action"] != "research"
-                ):
-                    raise LabError("research_parent_missing")
-            elif parent is not None:
-                raise LabError("unexpected_parent")
+            self._check_parent(db, key, scope, kind, text, parent)
             values = (key, scope, kind, text, source, parent)
             old = db.execute("SELECT * FROM events WHERE id=?", (key,)).fetchone()
             if old is not None:
@@ -181,6 +172,22 @@ class Lab:
                     raise LabError("event_conflict")
                 return
             db.execute("INSERT INTO events VALUES (?,?,?,?,?,?)", values)
+
+    def _check_parent(self, db, key, scope, kind, text, parent):
+        if kind == "research":
+            row = db.execute(
+                "SELECT result FROM operations WHERE id=? AND status='decided'",
+                (parent,),
+            ).fetchone()
+            result = None if row is None else json.loads(row[0])
+            if (
+                result is None
+                or result["scope"] != scope
+                or result["decision"]["action"] != "research"
+            ):
+                raise LabError("research_parent_missing")
+        elif parent is not None:
+            raise LabError("unexpected_parent")
 
     @staticmethod
     def _states(db, scope):
@@ -269,7 +276,7 @@ class Lab:
             "SELECT COUNT(*) FROM events WHERE scope IN ('public',?)", (scope,)
         ).fetchone()[0]
         frame = dict(
-            version=VERSION,
+            version=self.version,
             identity="Almost Reasonable — ИИ-агент",
             scope=scope,
             trigger=trigger,
@@ -300,7 +307,7 @@ class Lab:
                 )
             ]
             return dict(
-                version=VERSION,
+                version=self.version,
                 scope=scope,
                 memory=self._states(db, scope),
                 event_count=db.execute(
@@ -400,7 +407,11 @@ class Lab:
             ):
                 raise LabError("revision_conflict")
             heads[key] = dict(change, scope=scope, revision=expected + 1)
-        if len(heads) + sum(s["scope"] != scope for s in frame["memory"]) > MAX_STATES:
+        if (
+            self.require_all_states
+            and len(heads) + sum(s["scope"] != scope for s in frame["memory"])
+            > MAX_STATES
+        ):
             raise LabError("memory_full")
         if value["action"] == "research":
             key = value["question_key"]
@@ -480,7 +491,7 @@ class Lab:
                     )
                 context_done = monotonic()
                 try:
-                    value = model.complete(frame)
+                    value = model.complete(json.loads(_json(frame)))
                 finally:
                     model_done = monotonic()
                 with self._open() as db, db:
@@ -506,7 +517,7 @@ class Lab:
                     # Include both the proposed memory and this decision in the
                     # next projection. A failure rolls back both atomically.
                     self._context(db, event)
-                    if scope == "public":
+                    if self.check_private_projections and scope == "public":
                         for participant in self.participants:
                             private = db.execute(
                                 "SELECT id FROM events WHERE scope=? ORDER BY rowid DESC LIMIT 1",
