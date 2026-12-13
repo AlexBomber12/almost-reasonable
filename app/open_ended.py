@@ -172,12 +172,6 @@ class OpenEnded(Lab):
                     matches.append((score, key))
             for _, key in sorted(matches, key=lambda pair: -pair[0])[:3]:
                 include([key])
-        for item in memory:
-            include(
-                item["sources"] + item.get("previous", {}).get("sources", []),
-                "memory",
-                item,
-            )
         for r in db.execute(
             "SELECT id,result FROM operations WHERE status='decided' AND scope IN ('public',?) ORDER BY rowid DESC LIMIT 3",
             (scope,),
@@ -194,6 +188,24 @@ class OpenEnded(Lab):
                     based_on=choice["based_on"],
                     effect="shadow_only",
                 ),
+            )
+        # Never let lexical key order pin old questions ahead of new
+        # decisions. Rank revisions by insertion order within this journal.
+        recency = {
+            (audience, key): sequence
+            for audience, key, sequence in db.execute(
+                "SELECT scope,key,MAX(rowid) FROM revisions WHERE scope IN ('public',?) GROUP BY scope,key",
+                (scope,),
+            )
+        }
+        memory.sort(
+            key=lambda item: recency[(item["scope"], item["key"])], reverse=True
+        )
+        for item in memory:
+            include(
+                item["sources"] + item.get("previous", {}).get("sources", []),
+                "memory",
+                item,
             )
         for r in db.execute(
             "SELECT id FROM events WHERE scope IN ('public',?) ORDER BY rowid DESC LIMIT 20",

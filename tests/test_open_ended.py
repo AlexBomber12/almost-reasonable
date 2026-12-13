@@ -285,3 +285,25 @@ def test_year_later_changed_model_keeps_journal_and_no_observer_schedule(
     records = reopened.inspect("a")["operations"]
     assert [r["model_kind"] for r in records] == ["model_before", "model_after"]
     assert [r["observed_at"][:4] for r in records] == ["2026", "2028"]
+
+
+def test_recent_decision_and_changed_state_survive_a_full_archive(lab):
+    lab.add("wake", "public", "wake", "time")
+    for n in range(24):
+        updates = [
+            change(f"q{4 * n + i:03}", "wake") | dict(text="q" * 180, reason="r" * 180)
+            for i in range(4)
+        ]
+        assert (
+            lab.step(f"batch{n}", "wake", Choice(updates=updates))["status"]
+            == "decided"
+        )
+    lab.add("new", "public", "wake", "time")
+    draft = Choice("draft", "important text" * 80, updates=[change("q081", "new", 1)])
+    assert lab.step("last", "new", draft)["status"] == "decided"
+    frame = OpenEnded(lab.root).context("new")
+    assert frame["decisions"][0]["operation"] == "last"
+    assert frame["memory"][0]["key"] == "q081"
+    assert frame["omitted_states"] > 0
+    assert len(frame["memory"]) + frame["omitted_states"] == 96
+    assert len(_json(frame).encode()) <= MAX_FRAME_BYTES
