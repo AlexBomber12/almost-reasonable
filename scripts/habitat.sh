@@ -20,6 +20,15 @@ case "${1:-help}" in
     python -m app.habitat_cli "$workspace/journal" status
     ;;
   verify)
+    for file in app/{blind_assessment,habitat_views,habitat_observe,habitat_threads,habitat_world}.py \
+                app/private_web/habitat.{py,html,css,js} acceptance/habitat_replay.py \
+                tests/test_blind_assessment.py tests/test_habitat.py \
+                tests/test_habitat_{browser,cli,http,launch,observe,replay,threads,views,world}.py; do
+      if [[ ! -f "$file" ]]; then
+        echo "Incomplete pilot checkout: missing $file. Update main before verification." >&2
+        exit 3
+      fi
+    done
     python -m pytest -q tests/test_habitat*.py tests/test_blind_assessment.py
     for stage in normal before after lost; do
       python -m acceptance.habitat_replay --fault "$stage"

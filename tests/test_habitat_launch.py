@@ -46,3 +46,16 @@ def test_separate_journal_and_explicit_gates(tmp_path):
     env.update(AR_CONFIG="missing")
     run("tick", "--allow-paid", code=1)
     assert json.loads(run("status"))["last_status"] is None
+
+    partial = tmp_path / "incomplete"
+    (partial / "app").mkdir(parents=True)
+    (partial / "app" / "habitat_cli.py").touch()
+    proc = subprocess.run(
+        [shell, str(Path("scripts/habitat.sh").resolve()), "verify"],
+        cwd=partial,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert proc.returncode == 3 and "Incomplete pilot checkout" in proc.stderr
