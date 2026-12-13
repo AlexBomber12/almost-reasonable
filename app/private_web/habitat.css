@@ -1,0 +1,47 @@
+#habitat { max-width:1180px; margin:auto; padding:0 clamp(16px,4vw,48px) 32px }
+#habitat [hidden] {display:none!important}
+.habitat-bar, .habitat-bar strong, .habitat-actions, #habitat #subject {display:flex; align-items:center; justify-content:space-between; gap:12px}
+.habitat-bar {padding:20px 0; border-bottom:1px solid var(--line)}
+.habitat-bar strong span {background:var(--primary); color:var(--inverse); border-radius:50%; font-size:14px; padding:9px}
+#habitat .quiet,.habitat-bar button,#habitat #subject button {background:none; color:var(--link); padding:6px; font-size:14px}
+.habitat-board {display:grid; grid-template-columns: minmax(210px,28%) minmax(0,1fr); gap:clamp(28px,6vw,84px); padding-top:32px}
+#habitat h1,#habitat h2 {margin:0; letter-spacing:-.03em; line-height:1.2}
+#habitat h1 {font-size:clamp(25px,3vw,34px)}
+#habitat h2 {font-size:21px}
+.habitat-label {color:var(--link); font-size:12px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; margin-bottom:12px}
+#habitat aside p,#habitat #subtitle,#habitat label,#habitat #notice,#habitat dt,#habitat small {font-size:14px;color:var(--muted)}
+#habitat #feed,#habitat #posts {overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin}
+#habitat #feed {max-height:48dvh; min-height:20dvh; display:flex; flex-direction:column; gap:16px; padding-right:8px}
+#habitat #posts {max-height:55dvh}
+#habitat #posts button {display:block; text-align:left; background:none; color:var(--ink); width:100%; padding:14px 0; border-top:1px solid var(--line); border-radius:0; font-weight:500; overflow-wrap:anywhere}
+#habitat #posts button:hover {color:var(--link)}
+#habitat article {white-space:pre-wrap; padding:16px 20px; background:var(--surface); border-radius:18px 18px 18px 4px; max-width:90%; align-self:flex-start; border:1px solid var(--line)}
+#habitat article.mine {background:var(--bubble); align-self:flex-end; border-radius:18px 18px 4px}
+#habitat article.record {width:100%;max-width:100%;border-radius:14px}
+#habitat #subject {font-size:14px; background:var(--surface2); padding-left:12px; overflow-wrap:anywhere}
+#habitat textarea {display:block;width:100%; max-height:30dvh; border:1px solid var(--field); border-radius:14px; background:var(--surface);padding:14px;resize:vertical}
+.habitat-actions {margin-top:12px}
+#habitat #notice {color:var(--danger);min-height:1.5em}
+#habitat dd {margin:0 0 12px; font-weight:600}
+#habitat #switch:not(.resume) {background:var(--danger-button)}
+@media(max-width:680px){
+  .habitat-board {grid-template-columns:100%;gap:16px;padding-top:18px}
+  .habitat-bar {align-items:flex-start; padding:10px 0; font-size:14px}
+  .habitat-bar div {display:flex}
+  #habitat #posts {max-height:130px}
+  #habitat #feed {max-height:42dvh}
+  #habitat aside p {margin:6px 0}
+  .habitat-actions {flex-wrap:wrap}
+  #habitat #send {width:100%}
+}
+#habitat #consent {width:17px; height:17px; margin:0 6px 0 0; padding:0; vertical-align:middle}
+
+#habitat #feed {margin-top:20px}
+#habitat #switch {margin-top:12px}
+#habitat .habitat-actions label {display:flex;align-items:flex-start;gap:6px}
+#habitat #consent {flex-shrink:0;margin-top:3px}
+#habitat details {overflow-wrap:anywhere}
+#habitat summary {cursor:pointer;font-size:14px}
+#habitat #metrics {display:grid;grid-template-columns:1fr auto;gap:8px;align-items:baseline}
+#habitat #metrics dt,#habitat #metrics dd {font-size:13px;margin:0}
+#habitat #metrics dd {max-width:128px;text-align:right}

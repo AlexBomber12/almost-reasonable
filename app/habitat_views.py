@@ -1,0 +1,152 @@
+"""Role-specific views over an isolated pilot. No secret or model access."""
+
+import json
+
+from app.habitat import LabError, _json
+
+
+class Portal:
+    def __init__(self, home, *, owner=False):
+        self.home = home
+        self.owner = owner
+
+    def _authorize(self, scope):
+        allowed = ("operator",) if self.owner else self.home.participants
+        if scope not in allowed:
+            raise LabError("forbidden")
+
+    def act(self, scope, data):
+        self._authorize(scope)
+        if self.owner:
+            if data not in ({"action": "stop"}, {"action": "resume"}):
+                raise LabError("invalid_control")
+            self.home.stop(data["action"] == "stop")
+            return self.home.status()
+        if type(data) is not dict or data.get("confirmed") is not True:
+            raise LabError("confirmation_required")
+        if data == dict(action="erase", confirmed=True):
+            return self._erase(scope)
+        if (
+            set(data) != {"action", "id", "text", "post", "confirmed"}
+            or data["action"] != "send"
+        ):
+            raise LabError("invalid_input")
+        parent = data["post"]
+        if parent is not None and parent not in {
+            post["id"] for post in self.view(scope)["posts"]
+        }:
+            raise LabError("post_missing")
+        return dict(
+            status=self.home.enqueue(
+                scope, data["id"], "message", data["text"], parent=parent
+            )
+        )
+
+    def view(self, scope):
+        self._authorize(scope)
+        with self.home._open() as db, db:
+            db.execute("BEGIN")
+            if self.owner:
+                decisions = []
+                for operation, body, receipt in db.execute(
+                    """SELECT o.id,o.result,(SELECT source FROM events WHERE kind='post' AND parent=o.id)
+                    FROM operations o WHERE o.scope='public' AND o.status='decided' ORDER BY o.rowid DESC LIMIT 50"""
+                ):
+                    result = json.loads(body)
+                    choice = result["decision"]
+                    decisions.append(
+                        dict(
+                            operation=operation,
+                            at=result.get("observed_at"),
+                            action=choice["action"],
+                            reason=choice["reason"],
+                            text=choice["text"],
+                            effect=result["effect"],
+                            receipt=receipt,
+                            sources=[
+                                dict(row)
+                                for row in db.execute(
+                                    "SELECT kind,text,source FROM events WHERE scope='public' AND id IN (SELECT value FROM json_each(?))",
+                                    (_json(choice["based_on"]),),
+                                )
+                            ],
+                            changes=[
+                                dict(
+                                    kind=item["kind"],
+                                    text=item["text"],
+                                    revision=item["base_revision"] + 1,
+                                )
+                                for item in choice["updates"]
+                            ],
+                        )
+                    )
+                counts = db.execute("""SELECT count(*) FILTER(WHERE model_kind='habitat-sol') AS pilot_slots,
+                     count(*) FILTER(WHERE status='unknown') AS unknown,
+                     count(*) FILTER(WHERE status='failed') AS failed,
+                     max(json_extract(result,'$.observed_at')) FILTER(WHERE status='decided' AND scope='public') AS last_public
+                     FROM operations""").fetchone()
+                return dict(
+                    control=self.home.status() | dict(counts), decisions=decisions
+                )
+            posts = [
+                dict(
+                    id=source.split(":", 3)[2],
+                    text=text,
+                    simulated=source.startswith("simulated:"),
+                )
+                for source, text in db.execute(
+                    "SELECT source,text FROM events WHERE scope='public' AND kind='post' AND ((source GLOB 'inherited:threads:*' AND parent IS NULL) OR (source GLOB 'simulated:threads:*' AND parent IS NOT NULL)) ORDER BY rowid DESC LIMIT 100"
+                )
+            ]
+            rows = db.execute(
+                """
+                SELECT i.id,i.body,e.text,coalesce(o.status,'queued'),o.result,p.text
+                FROM intake i LEFT JOIN events e ON e.id=i.id AND e.scope=i.scope
+                LEFT JOIN operations o ON o.id=i.id AND o.scope=i.scope
+                LEFT JOIN events p ON p.scope='public' AND p.kind='post' AND p.id=coalesce(e.parent,json_extract(i.body,'$[3]'))
+                WHERE i.scope=? AND i.digest!='' ORDER BY i.rowid DESC LIMIT 100
+            """,
+                (scope,),
+            ).fetchall()
+            turns = []
+            for key, body, text, status, raw, linked in reversed(rows):
+                result = json.loads(raw) if raw else {}
+                decision = result.get("decision", {})
+                turns.append(
+                    dict(
+                        id=key,
+                        post=linked,
+                        text=text or json.loads(body)[1],
+                        status=decision.get("action", result.get("error", status)),
+                        answer=decision.get("text", ""),
+                    )
+                )
+            memory = [
+                dict(text=item["text"], revision=item["revision"], kind=item["kind"])
+                for item in self.home._states(db, scope)
+                if item["scope"] == scope
+            ]
+            return dict(posts=posts, turns=turns, memory=memory)
+
+    def _erase(self, scope):
+        # Private inputs never flow to public decisions in this pilot. Keep
+        # only spent operation identities and fences against a delayed retry.
+        with self.home._open() as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("BEGIN IMMEDIATE")
+            erased = _json(dict(scope=scope, status="erased"))
+            db.execute(
+                "INSERT OR IGNORE INTO operations SELECT id,id,scope,'erased','erased',NULL,? FROM intake WHERE scope=?",
+                (erased, scope),
+            )
+            db.execute(
+                "UPDATE operations SET frame=NULL,result=?,status='erased' WHERE scope=?",
+                (erased, scope),
+            )
+            db.execute(
+                "UPDATE intake SET body=NULL,digest='',started=coalesce(started,-rowid) WHERE scope=?",
+                (scope,),
+            )
+            db.execute("DELETE FROM revisions WHERE scope=?", (scope,))
+            db.execute("DELETE FROM events WHERE scope=?", (scope,))
+        return dict(status="erased")

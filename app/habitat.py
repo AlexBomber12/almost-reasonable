@@ -62,6 +62,13 @@ class Habitat(OpenEnded):
             wikipedia_epoch=getattr(self, "_read_epoch", None),
         )
 
+    @staticmethod
+    def _require_active(db, frame):
+        if not db.execute(
+            "SELECT 1 FROM events WHERE id=?", (frame["trigger_id"],)
+        ).fetchone():
+            raise LabError("stopped")
+
     def _complete(self, model, frame):
         with self._open() as db:
             if (
@@ -69,6 +76,7 @@ class Habitat(OpenEnded):
                 != self._epoch
             ):
                 raise LabError("stopped")
+            self._require_active(db, frame)
             wallet = getattr(getattr(model, "responses", None), "budget", None)
             if isinstance(wallet, PilotWallet):
                 slot = db.execute(
@@ -291,6 +299,7 @@ class Habitat(OpenEnded):
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT generation FROM control").fetchone()[0] != self._epoch:
             raise LabError("stopped")
+        self._require_active(db, frame)
         if type(value) is not dict or "wake_minutes" not in value:
             raise LabError("invalid_decision")
         delay = value["wake_minutes"]

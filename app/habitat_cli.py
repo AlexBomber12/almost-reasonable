@@ -37,7 +37,7 @@ def run(home, model, *, wait=time.sleep, lookup=None):
         result = home.cycle(datetime.now(UTC), model)
         if result["status"] in {"waiting", "paused"}:
             wait(1)
-        elif result["status"] != "decided":
+        elif result["status"] not in {"decided", "erased"}:
             return result
 
 
