@@ -6,12 +6,12 @@ import json
 from math import ceil
 import sqlite3
 
-from app.habitat import Habitat, HabitatSol
+from app.habitat import Habitat, HabitatSol, ProjectSol
 
 
 def observe(home):
     states, errors, choices = Counter(), Counter(), Counter()
-    slots = wakes = 0
+    slots = project = wakes = 0
     elapsed = []
     with home._open() as db, db:
         db.execute("BEGIN")
@@ -36,8 +36,9 @@ def observe(home):
                 wakes += 1
                 if status == "decided":
                     choices[action] += 1
-            if model == HabitatSol.kind:
-                slots += 1
+            if model in (HabitatSol.kind, ProjectSol.kind):
+                slots += model == HabitatSol.kind
+                project += model == ProjectSol.kind
                 if status == "decided" and total is not None:
                     elapsed.append(total)
     return dict(
@@ -52,6 +53,7 @@ def observe(home):
         wake_attempts=wakes,
         wake_actions=choices,
         pilot_operations=slots,
+        project_operations=project,
         timed_sol_decisions=len(elapsed),
         p95_ms=sorted(elapsed)[ceil(len(elapsed) * 0.95) - 1]
         if len(elapsed) >= 20
@@ -59,12 +61,15 @@ def observe(home):
     )
 
 
-def check(home, report, path):
+def check(home, report, path, project=False):
     if not report["inherited_posts"]:
         return "archive_required"
-    model = HabitatSol.from_config(path, home.root)
+    factory = ProjectSol if project else HabitatSol
+    model = factory.from_config(path, home.root)
     if report["stopped"] or model.stopped():
         return "stopped"
+    if project:
+        return "local_only"
     if report["pilot_operations"] >= model.max_calls:
         return "operation_limit"
     wallet = model.responses.budget.broker.snapshot()
@@ -82,17 +87,18 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("root")
     cli.add_argument("--config")
+    cli.add_argument("--project-budget", action="store_true")
     args = cli.parse_args(argv)
     try:
         home = Habitat(args.root)
         report = observe(home)
         if args.config:
-            report["preflight"] = check(home, report, args.config)
+            report["preflight"] = check(home, report, args.config, args.project_budget)
     except (ValueError, RuntimeError, OSError, sqlite3.Error, KeyError, TypeError):
         print('{"preflight":"unavailable"}')
         return 1
     print(json.dumps(report, indent=2))
-    return int(report.get("preflight", "available") != "available")
+    return int(report.get("preflight", "available") not in {"available", "local_only"})
 
 
 if __name__ == "__main__":

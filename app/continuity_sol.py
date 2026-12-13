@@ -197,7 +197,13 @@ class Sol:
                 raise ModelFailure("timeout") from None
             code = (
                 "budget_blocked"
-                if getattr(error, "code", None) == "public_monthly_budget_exhausted"
+                if getattr(error, "code", None)
+                in (
+                    "public_monthly_budget_exhausted",
+                    "organization_spend_limit_exceeded",
+                    "project_spend_limit_exceeded",
+                    "api_key_spend_limit_exceeded",
+                )
                 else "provider_error"
             )
             raise ModelFailure(code) from None

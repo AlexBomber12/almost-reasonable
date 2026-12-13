@@ -155,3 +155,44 @@ def test_habitat_bound_broker_and_restart(setup):
     assert len(responses.requests) == 1
     assert budget.snapshot("private_sol")["attempts"] == 1
     assert not budget.reserve("private_sol", "habitat-pilot-v1-1")
+
+
+def test_project_control_requires_distinct_activation_no_broker(setup):
+    from app.habitat import Habitat, HabitatSol, ProjectSol
+    from datetime import UTC, datetime
+
+    lab, budget, activation, settings, responses, calls = setup
+    home = Habitat.create(lab.root.parent / "habitat")
+    with pytest.raises(ValueError):
+        ProjectSol.from_config(activation, home.root)
+    settings.pop("max_calls")
+    settings.pop("budget_route")
+    settings.update(
+        version=home.version,
+        experiment_root=str(home.root),
+        spend_control="openai_project",
+    )
+
+    def write(data):
+        activation.chmod(0o600)
+        activation.write_text(json.dumps(data))
+        activation.chmod(0o400)
+
+    for change in [
+        dict(spend_control="disabled"),
+        dict(version="other"),
+        dict(experiment_root="/other"),
+        dict(max_calls=1),
+    ]:
+        write(settings | change)
+        with pytest.raises(ValueError):
+            ProjectSol.from_config(activation, home.root)
+    assert not calls
+    write(settings)
+    with pytest.raises(ValueError):
+        HabitatSol.from_config(activation, home.root)
+    model = ProjectSol.from_config(activation, home.root)
+    assert not responses.requests
+    home.cycle(datetime.now(UTC), model)
+    assert len(responses.requests) == 1
+    assert budget.snapshot("private_sol")["attempts"] == 0

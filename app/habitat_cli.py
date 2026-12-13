@@ -9,7 +9,7 @@ import time
 
 from app.continuity_sol import decode
 from app.habitat_world import follow, Wikipedia
-from app.habitat import Habitat, HabitatSol, LabError
+from app.habitat import Habitat, HabitatSol, LabError, ProjectSol
 
 
 class Fixture:
@@ -64,6 +64,8 @@ def execute(args):
         )
     if args.command == "result":
         return home.result(args.scope, args.id)
+    if args.project_budget and not args.config:
+        raise LabError("model_required")
     lookup = None
     if getattr(args, "allow_wikipedia", False):
         if not args.config:
@@ -74,7 +76,8 @@ def execute(args):
             raise LabError("paid_activation_required")
         if not home.status()["inherited_posts"]:
             raise LabError("profile_archive_required")
-        model = HabitatSol.from_config(args.config, args.root)
+        factory = ProjectSol if args.project_budget else HabitatSol
+        model = factory.from_config(args.config, args.root)
         if lookup is not None:
             model.public_lookup = True
             model.instructions = model.reading_instructions
@@ -116,6 +119,7 @@ def main(argv=None):
         choose.add_argument("--fixture")
         choose.add_argument("--config")
         cmd.add_argument("--allow-paid", action="store_true")
+        cmd.add_argument("--project-budget", action="store_true")
         if name == "run":
             cmd.add_argument("--allow-wikipedia", action="store_true")
     try:

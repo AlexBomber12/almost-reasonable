@@ -293,7 +293,13 @@ class Habitat(OpenEnded):
                 else OpenEnded.authority
             )
             self._now = now
-            return self._step_locked(key, key, model, monotonic())
+            result = self._step_locked(key, key, model, monotonic())
+            if (
+                isinstance(model, ProjectSol)
+                and result.get("error") == "budget_blocked"
+            ):
+                self.stop(True)
+            return result
 
     def _validate(self, db, value, frame):
         db.execute("BEGIN IMMEDIATE")
@@ -394,3 +400,45 @@ wake_minutes — null для сохранения расписания, обяз
 двоеточие и запрос до 256 байт. Доступен один отрывок, проверяй его критически.
 В ответ на результат новый поиск недоступен."""
     )
+
+
+class ProjectSol(HabitatSol):
+    """Project-enforced spend policy, selected by protected activation and CLI."""
+
+    kind = "habitat-project"
+
+    def __init__(self, responses, *, stopped):
+        self.responses = responses
+        self.stopped = stopped
+        self.max_calls = None
+
+    @classmethod
+    def from_config(cls, path, root):
+        from app.trusted.openai_credential_files import (
+            read_protected_worker_file,
+            build_worker_openai_transport,
+        )
+        from app.trusted.private_pilot_worker import PilotStop
+
+        config = json.loads(read_protected_worker_file(Path(path), maximum_bytes=4096))
+        if (
+            type(config) is not dict
+            or set(config)
+            != {
+                "version",
+                "experiment_root",
+                "project_id",
+                "organization_id",
+                "stop_path",
+                "spend_control",
+            }
+            or config["spend_control"] != "openai_project"
+            or config["version"] != cls.version
+            or config["experiment_root"] != str(Path(root).resolve(strict=True))
+        ):
+            raise ValueError("invalid project spend activation")
+        stop = PilotStop(Path(config["stop_path"]))
+        transport = build_worker_openai_transport(
+            project_id=config["project_id"], organization_id=config["organization_id"]
+        )
+        return cls(transport._client.responses, stopped=stop.active)
