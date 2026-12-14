@@ -90,7 +90,7 @@ def event(row, root, account, since, now):
     )
 
 
-def poll(home, path, now, request=fetch):
+def credentials(path, now):
     _identity(path)
     require(os.name != "posix" or (path.stat().st_mode & 0o077) == 0)
     config = json.loads(path.read_text())
@@ -103,6 +103,11 @@ def poll(home, path, now, request=fetch):
     since = datetime.fromisoformat(config["since"])
     expires = datetime.fromisoformat(config["expires"])
     require(since.tzinfo and now < expires)
+    return account, uid, token, since, expires, config
+
+
+def poll(home, path, now, request=fetch):
+    account, uid, token, since, expires, config = credentials(path, now)
     counts = dict(accepted=0, seen=0, held=0, renewed=False, partial=0)
     with home._open() as db:
         _authorize(db, account)
@@ -151,7 +156,7 @@ def poll(home, path, now, request=fetch):
         roots = [
             number(r[0].split(":")[2])
             for r in db.execute(
-                "SELECT source FROM events WHERE scope='public' AND kind='post' AND source GLOB 'inherited:threads:*'"
+                "SELECT source FROM events WHERE scope='public' AND kind='post' AND (source GLOB 'inherited:threads:*' OR source GLOB 'live:threads:*')"
             )
         ]
         require(roots)

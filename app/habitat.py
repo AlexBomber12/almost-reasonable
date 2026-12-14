@@ -145,6 +145,11 @@ class Habitat(OpenEnded):
                 (value, value),
             )
 
+            db.execute("""UPDATE operations SET result=json_set(result,'$.effect','cancelled')
+               WHERE scope='public' AND status='decided'
+               AND json_extract(result,'$.effect') IN ('queued','prepared')
+               AND json_extract(frame,'$.live_generation')!=(SELECT generation FROM control)""")
+
     def status(self):
         with self._open() as db, db:
             db.execute("BEGIN")
@@ -298,7 +303,11 @@ class Habitat(OpenEnded):
                 else OpenEnded.authority
             )
             if isinstance(model, WebProjectSol) and scope == "public":
-                self.authority = "optional live web search and reading; no publication"
+                self.authority = getattr(
+                    model,
+                    "public_authority",
+                    "optional live web search and reading; no publication",
+                )
             self._now = now
             result = self._step_locked(key, key, model, monotonic())
             if (
@@ -496,5 +505,6 @@ wake_minutes — null для сохранения расписания, 15–525
         turn = WebTurn(self.responses)
         model = ProjectSol(turn, stopped=self.stopped)
         model.instructions = self.web_instructions
+        model.schema = getattr(self, "web_schema", model.schema)
         decision = model.complete(frame)
         return decision, turn.urls

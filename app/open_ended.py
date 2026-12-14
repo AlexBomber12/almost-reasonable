@@ -93,7 +93,9 @@ class OpenEnded(Lab):
                     operation=post["parent"],
                     reason=choice["reason"],
                     based_on=choice["based_on"],
-                    effect="simulated_only",
+                    effect="confirmed"
+                    if post["source"].startswith("live:")
+                    else "simulated_only",
                 )
                 for key in origin["based_on"]:
                     selected[key] = dict(
@@ -191,7 +193,7 @@ class OpenEnded(Lab):
                     text=choice["text"],
                     reason=choice["reason"],
                     based_on=choice["based_on"],
-                    effect="shadow_only",
+                    effect=json.loads(r[1])["effect"],
                 ),
             )
         # Never let lexical key order pin old questions ahead of new

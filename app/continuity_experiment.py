@@ -452,6 +452,9 @@ class Lab:
     def _complete(self, model, frame):
         return model.complete(frame)
 
+    def _effect(self, value):
+        return "shadow_only"
+
     def _step_locked(self, operation, event, model, started):
         with self._open() as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -518,7 +521,7 @@ class Lab:
                         ),
                     )
                 candidate = result | dict(
-                    status="decided", decision=value, effect="shadow_only"
+                    status="decided", decision=value, effect=self._effect(value)
                 )
                 db.execute(
                     "UPDATE operations SET status='decided',result=? WHERE id=?",
