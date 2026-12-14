@@ -24,7 +24,7 @@ def receive(home, path, account, since):
     """No cursor writes or access to the publication transport."""
     if since.tzinfo is None:
         raise LabError("naive_clock")
-    accepted = held = seen = 0
+    counts = dict(accepted=0, held=0, seen=0)
     uri = Path(path).absolute().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as src, home._open() as db:
         _authorize(db, account)
@@ -43,42 +43,41 @@ def receive(home, path, account, since):
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 _authorize(db, account)
-                try:
-                    _text(text)
-                    identity = sha256(
-                        _json(["threads", account, event]).encode()
-                    ).hexdigest()
-                    key = _key("public", identity)
-                    post = db.execute(
-                        "SELECT id FROM events WHERE id=? AND kind='post' AND source GLOB 'inherited:threads:*'",
-                        (_key("public", root),),
-                    ).fetchone()
-                    if not post and kind == "reply":
-                        raise LabError("post_missing")
-                    source = _text(
-                        _json(dict(threads=event, root=root, parent=parent, at=stamp)),
-                        512,
-                    )
-                    data = _json(["comment", text, source, post[0] if post else None])
-                except LabError:
-                    held += 1
-                    continue
-                digest = sha256(data.encode()).hexdigest()
-                previous = db.execute(
-                    "SELECT digest FROM intake WHERE id=?", (key,)
-                ).fetchone()
-                if previous:
-                    if previous[0] == digest:
-                        seen += 1
-                    else:
-                        held += 1
-                    continue
-                db.execute(
-                    "INSERT INTO intake VALUES(?,'public',?,?,NULL)",
-                    (key, digest, data),
-                )
-                accepted += 1
-    return dict(accepted=accepted, held=held, seen=seen)
+                counts[accept(db, account, event, kind, root, parent, stamp, text)] += 1
+    return counts
+
+
+def accept(db, account, event, kind, root, parent, stamp, text):
+    """Deduplicate by account and provider ID in the caller's write transaction."""
+    try:
+        _text(text)
+        identity = sha256(_json(["threads", account, event]).encode()).hexdigest()
+        key = _key("public", identity)
+        post = db.execute(
+            "SELECT id FROM events WHERE id=? AND kind='post' AND source GLOB 'inherited:threads:*'",
+            (_key("public", root),),
+        ).fetchone()
+        if not post and kind == "reply":
+            raise LabError("post_missing")
+        source = _text(
+            _json(dict(threads=event, root=root, parent=parent, at=stamp)),
+            512,
+        )
+        data = _json(["comment", text, source, post[0] if post else None])
+    except LabError:
+        return "held"
+    digest = sha256(data.encode()).hexdigest()
+    previous = db.execute("SELECT digest FROM intake WHERE id=?", (key,)).fetchone()
+    if previous:
+        if previous[0] == digest:
+            return "seen"
+        else:
+            return "held"
+    db.execute(
+        "INSERT INTO intake VALUES(?,'public',?,?,NULL)",
+        (key, digest, data),
+    )
+    return "accepted"
 
 
 def main(argv=None):
