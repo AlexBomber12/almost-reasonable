@@ -55,7 +55,7 @@ root="/var/lib/habitat/journal"
 activation="/run/habitat-config/activation.json"
 common=["--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
         "--log-opt","max-size=1m","--log-opt","max-file=2"]
-worker=common+["--user",inspect(agent,".Config.User"),"--volumes-from",agent]
+worker=common+["--user",inspect(agent,".Config.User"),"--volumes-from",inspect(agent,".Id")]
 web=common+["--user",inspect(chat,".Config.User"),"--network","container:"+cf,
             "--mount",f"type=bind,src={journal},dst=/data/journal",
             "--mount",f"type=bind,src={base}/chat,dst=/data/auth"]
