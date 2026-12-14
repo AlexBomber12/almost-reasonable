@@ -31,7 +31,7 @@
     context_full: "Обязательная история не поместилась",
     decided: "Решение сохранено",
     failed: "Ошибка обработки",
-    research: "Вопрос для исследования",
+    research: "Исследование",
     draft: "Черновик",
     reply: "Ответ",
   };
@@ -289,6 +289,17 @@
     const sources = $("sources");
     sources.replaceChildren();
     if (item.reason && item.text) put(sources, "p", item.reason);
+    if (item.web?.length) {
+      put(sources, "b", "Источники веб-поиска");
+      const links = put(sources, "ul", "");
+      for (const url of item.web) {
+        if (!/^https?:\/\//i.test(url)) continue;
+        const link = put(put(links, "li", ""), "a", url);
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    }
     if (item.receipt)
       put(sources, "small", "Получено подтверждение симулятора");
     if (item.sources?.length || item.changes?.length) {

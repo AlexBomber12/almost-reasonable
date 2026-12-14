@@ -69,6 +69,16 @@ class Portal:
                             text=choice["text"],
                             effect=result["effect"],
                             receipt=receipt,
+                            web=[
+                                url
+                                for row in db.execute(
+                                    """SELECT text FROM events WHERE scope='public' AND kind='research'
+                                AND parent=? AND id GLOB 'web-*' AND source='web_search'""",
+                                    (operation,),
+                                )
+                                for url in row[0].splitlines()
+                                if url.startswith(("https://", "http://"))
+                            ],
                             sources=[
                                 dict(row)
                                 for row in db.execute(
