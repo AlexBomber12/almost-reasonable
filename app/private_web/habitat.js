@@ -33,6 +33,12 @@
     failed: "Ошибка обработки",
     research: "Исследование",
     draft: "Черновик",
+    publish: "Пост",
+    respond: "Ответ",
+    threads_search: "Поиск в Threads",
+    threads_conversation: "Обсуждение в Threads",
+    threads_profile: "Профиль Threads",
+    x_search: "Поиск в X",
     reply: "Ответ",
   };
   const date = (value) =>
@@ -147,7 +153,20 @@
       )[0],
       55,
     );
+  const effects = {
+    queued: "В очереди",
+    prepared: "Подготовлено",
+    confirmed: "Опубликовано",
+    unknown: "Доставка не подтверждена",
+    creation_failed: "Не отправлено",
+    cancelled: "Отменено",
+    read: "Прочитано",
+    unavailable: "Источник недоступен",
+  };
   const kind = (item) =>
+    effects[item.effect]
+      ? (labels[item.action] || "Threads") + " · " + effects[item.effect]
+      :
     item.operation
       ? labels[item.action] || "Решение"
       : item.simulated
@@ -300,7 +319,7 @@
         link.rel = "noopener noreferrer";
       }
     }
-    if (item.receipt)
+    if (item.receipt?.startsWith("simulated:"))
       put(sources, "small", "Получено подтверждение симулятора");
     if (item.sources?.length || item.changes?.length) {
       const more = put(sources, "details", "");
@@ -441,10 +460,15 @@
     turns = data.turns || [];
     records = [
       ...(management?.decisions || []).map((item, i) => ({
+        id: item.effect === "confirmed" ? item.receipt?.split(":")[2] : null,
         ...item,
         operation: item.operation || String(i + 1),
       })),
-      ...(owner ? [] : data.posts || []),
+      ...(owner ? [] : (data.posts || []).filter(
+        (post) => !management?.decisions?.some(
+          (item) => item.effect === "confirmed" && item.receipt?.split(":")[2] === post.id
+        ),
+      )),
     ];
     if (management) renderOwner(management);
     if (!initialized) {
@@ -486,7 +510,9 @@
       ["Операции с лимитом вызовов", c.pilot_slots || 0],
       ["Неизвестный исход", c.unknown || 0],
       ["Ошибки", c.failed || 0],
-      ["Отправка в Threads", "Отключена"],
+      ["Последняя отправка в Threads", effects[data.decisions?.find(
+        (item) => ["publish", "respond"].includes(item.action)
+      )?.effect] || "Пока нет"],
       ["В очереди", c.queued],
       ["Архив профиля", c.inherited_posts],
       ["Последняя операция", labels[c.last_status] || c.last_status || "—"],

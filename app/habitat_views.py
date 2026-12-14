@@ -112,7 +112,7 @@ class Portal:
                     simulated=source.startswith("simulated:"),
                 )
                 for source, text in db.execute(
-                    "SELECT source,text FROM events WHERE scope='public' AND kind='post' AND ((source GLOB 'inherited:threads:*' AND parent IS NULL) OR (source GLOB 'simulated:threads:*' AND parent IS NOT NULL)) ORDER BY rowid DESC LIMIT 100"
+                    "SELECT source,text FROM events WHERE scope='public' AND kind='post' AND ((source GLOB 'inherited:threads:*' AND parent IS NULL) OR ((source GLOB 'simulated:threads:*' OR source GLOB 'live:threads:*' OR source GLOB 'live:reply:*') AND parent IS NOT NULL)) ORDER BY rowid DESC LIMIT 100"
                 )
             ]
             rows = db.execute(

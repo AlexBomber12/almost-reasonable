@@ -54,7 +54,7 @@ def accept(db, account, event, kind, root, parent, stamp, text):
         identity = sha256(_json(["threads", account, event]).encode()).hexdigest()
         key = _key("public", identity)
         post = db.execute(
-            "SELECT id FROM events WHERE id=? AND kind='post' AND source GLOB 'inherited:threads:*'",
+            "SELECT id FROM events WHERE id=? AND kind='post' AND (source GLOB 'inherited:threads:*' OR source GLOB 'live:threads:*')",
             (_key("public", root),),
         ).fetchone()
         if not post and kind == "reply":
