@@ -1,0 +1,94 @@
+"""Two isolated Chromium sessions on the real local TLS application and live journal."""
+
+from datetime import timedelta
+from types import SimpleNamespace
+from playwright.sync_api import sync_playwright, expect
+from app.habitat_live import Live, dispatch
+from app.habitat_views import Portal
+from app.private_web.auth import AuthStore
+from app.private_web.habitat import HabitatApplication, PrivateWebConfig
+from test_ui_refresh_browser import ui_server
+from tests.test_habitat_feed import setup
+from tests.test_habitat import NOW, Agent
+from tests.test_habitat_live import Graph
+from tests.test_initiative import model
+
+
+def test_two_people_one_agent(tmp_path):
+    base, path = setup.__wrapped__(tmp_path)
+    home = Live(base.root)
+    home.cycle(NOW, Agent(4320))
+    graph = Graph()
+    auth = AuthStore(tmp_path / "auth.sqlite")
+    for user, key in [("alice", "a"), ("bob", "b")]:
+        auth.provision_account(user, "test-local-passphrase", key)
+    cfg = PrivateWebConfig(frozenset({"chat.test"}), frozenset({"https://chat.test"}))
+    app = HabitatApplication(auth, Portal(home, owner_participant="a"), cfg)
+    with (
+        ui_server((SimpleNamespace(app=app), None), tmp_path) as origin,
+        sync_playwright() as pw,
+    ):
+        browser = pw.chromium.launch(headless=True)
+        errors = []
+
+        def login(user, width):
+            page = browser.new_page(
+                ignore_https_errors=True, viewport=dict(width=width, height=850)
+            )
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.set_default_timeout(8000)
+            page.goto(origin + "/login")
+            page.get_by_label("Имя пользователя").fill(user)
+            page.get_by_label("Пароль", exact=True).fill("test-local-passphrase")
+            page.get_by_role("button", name="Войти", exact=True).click()
+            expect(page.locator("#lookup")).to_be_visible()
+            return page
+
+        try:
+            a = login("alice", 1200)
+            b = login("bob", 390)
+            expect(b.locator("#control")).to_be_hidden()
+            a.locator("#lookup").click()
+            a.locator("#thoughtText").fill("PRIVATE_QUERY")
+            a.locator("#thoughtSubmit").click()
+            expect(a.locator("#feed")).to_contain_text("PRIVATE_QUERY")
+            assert dispatch(home, path, NOW, graph) == "idle"
+            calls = []
+            assert home.cycle(NOW, model(calls, 45))["status"] == "decided"
+            a.locator("#refresh").click()
+            expect(a.locator("#feed")).to_contain_text("my view")
+            expect(a.locator("#feed")).to_contain_text("45")
+            a.locator("#shareIdea").click()
+            a.locator("#thoughtText").fill("A shared idea")
+            a.locator("#thoughtSubmit").click()
+            expect(a.locator("#commonNotes")).to_contain_text("A shared idea")
+            a.keyboard.press("Escape")
+            b.reload()
+            b.locator("#showCommon").click()
+            expect(b.locator("#commonNotes")).to_contain_text("A shared idea")
+            expect(b.locator("body")).not_to_contain_text("PRIVATE_QUERY")
+            assert b.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            b.keyboard.press("Escape")
+            home = Live(base.root)
+            assert (
+                home.cycle(NOW + timedelta(minutes=44), Agent())["status"] == "waiting"
+            )
+            due = NOW + timedelta(minutes=45)
+            agent = Agent(action="publish", text="A public note")
+            assert home.cycle(due, agent)["effect"] == "queued"
+            assert "A shared idea" in str(agent.frames) and "PRIVATE_QUERY" not in str(
+                agent.frames
+            )
+            assert dispatch(home, path, due, graph) == "prepared"
+            assert dispatch(Live(base.root), path, due, graph) == "confirmed"
+            assert dispatch(home, path, due, graph) == "idle"
+            assert len(graph.sent) == 2
+            a.reload()
+            expect(a.locator("#posts")).to_contain_text("Опубликовано")
+            a.locator("#control").click()
+            a.locator("#switch").click()
+            expect(a.locator("#switch")).to_have_text("Возобновить")
+            assert home.status()["stopped"]
+            assert not errors
+        finally:
+            browser.close()

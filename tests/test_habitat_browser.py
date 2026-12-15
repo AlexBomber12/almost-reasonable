@@ -77,6 +77,7 @@ def test_habitat_browser():
                                 if r.request.frame.url.endswith("/combined")
                                 else {}
                             ),
+                            shared=["Мысль"],
                             posts=[dict(id="p", text="Почему море светится?")],
                             turns=[]
                             if len(sent) < 2
@@ -163,6 +164,20 @@ def test_habitat_browser():
             assert sent[-1] == {"action": "stop"}
             page.keyboard.press("Escape")
             expect(page.locator("#compose")).to_be_visible()
+            page.locator("#showCommon").click()
+            expect(page.locator("#thought")).to_contain_text("Мысль")
+            page.keyboard.press("Escape")
+            page.locator("#lookup").click()
+            page.locator("#thoughtText").fill("запрос")
+            page.locator("#thoughtSubmit").click()
+            expect(page.locator("#thought")).to_be_hidden()
+            assert sent[-1]["text"] == "запрос" and sent[-1]["action"] == "search"
+            page.locator("#shareIdea").click()
+            page.locator("#thoughtText").fill("только это")
+            page.locator("#thoughtSubmit").click()
+            expect(page.locator("#commonNotes")).to_be_visible()
+            assert sent[-1] == dict(action="share", text="только это", confirmed=True)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("https://chat.test/owner")
             expect(
                 page.get_by_text("Пока недостаточно данных.", exact=True)

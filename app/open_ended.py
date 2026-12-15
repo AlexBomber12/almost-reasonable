@@ -104,6 +104,7 @@ class OpenEnded(Lab):
                         ).fetchone()
                     )
 
+        compact = getattr(self, "compact", False)
         pending = [
             dict(operation=r[0], key=r[1])
             for r in db.execute(
@@ -123,7 +124,9 @@ class OpenEnded(Lab):
             trigger_id=event,
             origin=origin,
             pending=pending,
-            authority=self.authority,
+            authority="private chat, shared public knowledge and scheduling, no publication"
+            if compact and scope != "public"
+            else self.authority,
             memory=[],
             decisions=[],
             sources=list(selected.values()),
@@ -160,6 +163,13 @@ class OpenEnded(Lab):
                 return
             selected.update((e["id"], e) for e in new)
 
+        if compact:
+            if trigger["kind"] == "research" and trigger["parent"]:
+                include([trigger["parent"]])
+            for r in db.execute(
+                "SELECT id FROM events WHERE scope='public' AND kind='note' ORDER BY rowid DESC LIMIT 4"
+            ):
+                include([r[0]])
         if post:
             for r in db.execute(
                 "SELECT id FROM events WHERE kind='comment' AND parent=? ORDER BY rowid DESC LIMIT 2",
@@ -180,8 +190,11 @@ class OpenEnded(Lab):
             for _, key in sorted(matches, key=lambda pair: -pair[0])[:3]:
                 include([key])
         for r in db.execute(
-            "SELECT id,result FROM operations WHERE status='decided' AND scope IN ('public',?) ORDER BY rowid DESC LIMIT 3",
-            (scope,),
+            """SELECT id,result FROM operations WHERE status='decided' AND scope IN ('public',?)
+            AND (?=0 OR id NOT LIKE 'wake-%' OR json_extract(result,'$.decision.action')!='no_action'
+            OR json_array_length(result,'$.decision.updates')>0)
+            ORDER BY rowid DESC LIMIT 3""",
+            (scope, compact),
         ):
             choice = json.loads(r[1])["decision"]
             include(
@@ -208,15 +221,20 @@ class OpenEnded(Lab):
         memory.sort(
             key=lambda item: recency[(item["scope"], item["key"])], reverse=True
         )
+        hidden = (
+            {r[0] for r in db.execute("SELECT key FROM shelved")} if compact else set()
+        )
         for item in memory:
+            if item["scope"] == "public" and item["key"] in hidden:
+                continue
             include(
                 item["sources"] + item.get("previous", {}).get("sources", []),
                 "memory",
                 item,
             )
         for r in db.execute(
-            "SELECT id FROM events WHERE scope IN ('public',?) ORDER BY rowid DESC LIMIT 20",
-            (scope,),
+            "SELECT id FROM events WHERE scope IN ('public',?) AND (?=0 OR kind!='wake') ORDER BY rowid DESC LIMIT 20",
+            (scope, compact),
         ):
             include([r[0]])
         frame.update(

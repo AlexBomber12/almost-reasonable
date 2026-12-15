@@ -41,6 +41,11 @@ def test_deploy():
                         "{{.State.Running}}": "true",
                         "{{json .Config.Cmd}}": json.dumps(
                             [
+                                *(
+                                    ["from app.habitat_live import run"]
+                                    if args[-1].endswith("-project")
+                                    else []
+                                ),
                                 "python",
                                 "-B",
                                 "-m",
@@ -49,6 +54,7 @@ def test_deploy():
                                 "fixture",
                             ]
                         ),
+                        "{{.Config.Image}}": "previous-version",
                         "{{.Config.User}}": "11021:11021",
                     }[field]
                 if op == "run" and "app.habitat_observe" in args:

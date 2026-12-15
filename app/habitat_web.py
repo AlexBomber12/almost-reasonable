@@ -48,7 +48,7 @@ def sources(output):
 
 
 class WebTurn:
-    """One-use wrapper, constructed only for a public frame."""
+    """One-use wrapper for a public turn or a separately approved query."""
 
     def __init__(self, responses):
         self.responses = responses
@@ -62,4 +62,5 @@ class WebTurn:
         )
         raw = self.responses.create(**kwargs)
         self.urls = sources(raw.output)
+        self.attempted = any(item.type == "web_search_call" for item in raw.output)
         return raw

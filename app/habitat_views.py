@@ -2,6 +2,7 @@
 
 import json
 
+from app import initiative as init
 from app.habitat import LabError, _json
 
 
@@ -30,6 +31,17 @@ class Portal:
             return self.home.status()
         if type(data) is not dict or data.get("confirmed") is not True:
             raise LabError("confirmation_required")
+        if set(data) == {"action", "confirmed", "text"} and data["action"] == "share":
+            return init.share(self.home, data["text"])
+        if (
+            set(data) == {"action", "confirmed", "text", "id"}
+            and data["action"] == "search"
+        ):
+            return dict(
+                status=self.home.enqueue(
+                    scope, data["id"], "message", data["text"], source="chat_search"
+                )
+            )
         if data == dict(action="erase", confirmed=True):
             return self._erase(scope)
         if (
@@ -69,6 +81,14 @@ class Portal:
                             text=choice["text"],
                             effect=result["effect"],
                             receipt=receipt,
+                            searched=bool(
+                                db.execute(
+                                    """SELECT 1 FROM events WHERE scope='public' AND parent=? AND source='web_search'
+                                AND text!='No verified web sources'""",
+                                    (operation,),
+                                ).fetchone()
+                            ),
+                            delay=choice.get("wake_minutes"),
                             web=[
                                 url
                                 for row in db.execute(
@@ -103,7 +123,9 @@ class Portal:
                      max(json_extract(result,'$.observed_at')) FILTER(WHERE status='decided' AND scope='public') AS last_public
                      FROM operations""").fetchone()
                 return dict(
-                    control=self.home.status() | dict(counts), decisions=decisions
+                    control=self.home.status() | dict(counts),
+                    decisions=decisions,
+                    observations=init.summary(db) if init.enabled(db) else [],
                 )
             posts = [
                 dict(
@@ -138,12 +160,29 @@ class Portal:
                         answer=decision.get("text", ""),
                     )
                 )
+                receipt = db.execute(
+                    "SELECT text FROM events WHERE scope=? AND source='private_search' AND parent=?",
+                    (scope, key),
+                ).fetchone()
+                if receipt:
+                    turns[-1]["web"] = json.loads(receipt[0])["urls"]
+                if decision.get("wake_minutes") is not None:
+                    turns[-1]["delay"] = decision["wake_minutes"]
             memory = [
                 dict(text=item["text"], revision=item["revision"], kind=item["kind"])
                 for item in self.home._states(db, scope)
                 if item["scope"] == scope
             ]
             result = dict(posts=posts, turns=turns, memory=memory)
+            if init.enabled(db):
+                result["shared"] = init.shared(db)
+                result["common"] = [
+                    m["text"]
+                    for m in self.home._states(db, "public")
+                    if not db.execute(
+                        "SELECT 1 FROM shelved WHERE key=?", (m["key"],)
+                    ).fetchone()
+                ]
         if scope == self.owner_participant:
             result["management"] = Portal(self.home, owner=True).view("operator")
         return result
