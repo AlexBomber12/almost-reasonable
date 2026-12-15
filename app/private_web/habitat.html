@@ -120,6 +120,11 @@
             ></button>
           </div>
         </div>
+        <div class="mind" id="mind" hidden>
+          <button type="button" id="lookup">Поиск в сети</button>
+          <button type="button" id="shareIdea">Поделиться мыслью</button>
+          <button type="button" id="showCommon">Общая память</button>
+        </div>
         <label class="row hint"
           ><input type="checkbox" id="consent" required />Разрешаю сохранить
           разговор и передать его модели для ответа.</label
@@ -137,6 +142,18 @@
     <div class="full"></div>
     <div id="sources"></div>
     <button class="primary" id="discuss">Обсудить запись</button>
+  </div>
+</dialog>
+<dialog id="thought" aria-labelledby="thoughtTitle">
+  <div class="sheet">
+    <div class="row split"><h2 id="thoughtTitle">Общая память</h2>
+      <button class="icon" data-icon="x" aria-label="Закрыть"></button></div>
+    <p id="thoughtHint"></p>
+    <form id="thoughtForm">
+      <input id="thoughtText" aria-label="Текст для передачи" required maxlength="200" autocomplete="off">
+      <button class="primary" id="thoughtSubmit"></button>
+    </form>
+    <div id="commonNotes"></div>
   </div>
 </dialog>
 <dialog id="settings" aria-label="Профиль">
@@ -168,10 +185,10 @@
     </div>
     <div class="row split">Агент <b id="status"></b></div>
     <div class="row split">Следующее пробуждение <b id="wake"></b></div>
-    <div class="row split">Отправка в Threads <b>Отключена</b></div>
+    <div class="row split">Последнее чтение Threads <b id="lastFeed">Нет данных</b></div>
     <details>
       <summary>Технические сведения</summary>
-      <dl id="metrics"></dl>
+      <dl id="metrics"></dl><div id="watches"></div>
     </details>
     <button id="switch" class="warning">Остановить</button>
   </div>

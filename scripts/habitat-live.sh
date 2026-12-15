@@ -36,7 +36,7 @@ names = docker("ps","-a","--format","{{.Names}}").splitlines()
 for name in (agent, chat, reader):
     if not running(name) or name+"-previous" in names:
         sys.exit("Check container "+name)
-if "app.habitat_live" in inspect(agent,"json .Config.Cmd"):
+if inspect(agent,".Config.Image")==image:
     sys.exit("Already live. No changes.")
 chat_cmd=json.loads(inspect(chat,"json .Config.Cmd"))
 if "app.private_web.habitat" not in chat_cmd:
@@ -85,7 +85,7 @@ for _ in range(20):
             r=c.getresponse()
             body=r.read()
             c.close()
-            if r.status!=code or (path.endswith('.js') and b'threads_conversation' not in body):
+            if r.status!=code or (path.endswith('.js') and b'thoughtSubmit' not in body):
                 sys.exit('Check chat')
         break
     except OSError:
@@ -128,5 +128,5 @@ except BaseException:
     raise
 for name in previous:
     docker("rm",name+"-previous")
-print("Live. Threads posts and replies enabled. X API:",bool(extra))
+print("Live. Shared memory, search and Threads enabled. X API:",bool(extra))
 PY

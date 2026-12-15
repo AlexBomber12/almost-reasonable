@@ -327,7 +327,10 @@ class Habitat(OpenEnded):
         delay = value["wake_minutes"]
         if delay is not None:
             if (
-                frame["scope"] != "public"
+                (
+                    frame["scope"] != "public"
+                    and not getattr(self, "chat_schedule", False)
+                )
                 or type(delay) is not int
                 or (delay != 0 and not 15 <= delay <= 525600)
             ):
@@ -507,4 +510,6 @@ wake_minutes — null для сохранения расписания, 15–525
         model.instructions = self.web_instructions
         model.schema = getattr(self, "web_schema", model.schema)
         decision = model.complete(frame)
-        return decision, turn.urls
+        return decision, turn.urls or (
+            ["Web search attempted without source URLs"] if turn.attempted else []
+        )

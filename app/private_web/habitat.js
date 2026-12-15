@@ -22,7 +22,15 @@
     queued: "В очереди",
     running: "Готовится ответ",
     unknown: "Результат не подтверждён. Повтор может создать второй запрос.",
-    no_action: "Агент решил не отвечать",
+    no_action: "Без публикации",
+    discover: "Случайная выборка",
+    watch: "Наблюдение",
+    watch_wake: "Наблюдение с пробуждением",
+    unwatch: "Наблюдение снято",
+    archive: "В архив",
+    restore: "Из архива",
+    recall: "Поиск в памяти",
+    threads_post: "Чтение поста",
     budget_blocked: "Недостаточно бюджета",
     operation_limit: "Достигнут предел вызовов",
     stopped: "Работа остановлена",
@@ -308,6 +316,8 @@
     const sources = $("sources");
     sources.replaceChildren();
     if (item.reason && item.text) put(sources, "p", item.reason);
+    if (item.searched && !item.web?.length) put(sources, "small", "Был запрос в сеть. Ссылок нет.");
+    if (item.delay != null) put(sources, "p", item.delay ? "Выбранный интервал — " + item.delay + " мин." : "Пауза до события");
     if (item.web?.length) {
       put(sources, "b", "Источники веб-поиска");
       const links = put(sources, "ul", "");
@@ -492,6 +502,14 @@
 
   function renderOwner(data) {
     const c = data.control;
+    const checks = data.observations || [];
+    const feed = checks.find((v) => v.mode === "system");
+    $("lastFeed").textContent = feed ? date(feed.checked) + (feed.state === "ok" ? "" : " · неполные данные") : "Нет данных";
+    $("watches").replaceChildren();
+    for (const w of checks.filter((v) => v.mode !== "system"))
+      put($("watches"), "p", w.source + " · " + date(w.checked) +
+        (w.mode === "watch_wake" ? " · с пробуждением" : "") +
+        (w.state === "unavailable" ? " · нет доступа" : ""));
     stopped = c.stopped;
     $("status").textContent = stopped ? "Остановлен" : "Запуск разрешён";
     $("wake").textContent = c.next_wake ? date(c.next_wake) : "По событию";
@@ -521,10 +539,58 @@
       put($("metrics"), "dd", value);
     }
   }
+  let mode;
+  function thought(action, initial = "") {
+    if (pending || sending) return;
+    mode = action;
+    const lookup = mode === "search", view = mode === "common";
+    $("thoughtTitle").textContent = view ? "Общая память" : lookup ? "Поиск в сети" : "Поделиться мыслью";
+    $("thoughtHint").textContent = view ? "Эти записи доступны агенту и обоим участникам." :
+      lookup ? "В поиск уйдёт только запрос ниже. Результат сохранится в личном чате и будет передан модели для ответа." :
+      "Проверьте текст. Он станет доступен обоим участникам и агенту для будущих публикаций. Удаление личной истории его не удалит.";
+    $("thoughtForm").hidden = view;
+    $("commonNotes").hidden = !view;
+    $("thoughtText").value = initial;
+    $("thoughtText").placeholder = lookup ? "Что найти?" : "Мысль без личных подробностей";
+    $("thoughtSubmit").textContent = lookup ? "Найти и обсудить" : "Добавить в общую память";
+    $("thought").showModal();
+    if (!view) $("thoughtText").focus();
+  }
+  $("lookup").onclick = () => thought("search");
+  $("shareIdea").onclick = () => thought("share");
+  $("showCommon").onclick = () => thought("common");
+  $("thoughtForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("thoughtText").value.trim();
+    if (!text || sending || pending || mode === "common") return;
+    const action = mode;
+    const payload = { action, text, confirmed: true };
+    if (action === "search") payload.id = crypto.randomUUID();
+    $("thoughtSubmit").disabled = true;
+    try {
+      await request("/api/messages", payload);
+      $("thought").close();
+      await refresh();
+      if (action === "share") thought("common");
+    } catch {
+      $("thoughtHint").textContent = "Не удалось подтвердить сохранение. Проверьте историю перед повтором.";
+    } finally { $("thoughtSubmit").disabled = false; }
+  };
   function renderChat(data) {
+    $("mind").hidden = !data.shared;
+    $("commonNotes").replaceChildren();
+    for (const entry of [...(data.shared || []), ...(data.common || [])])
+      put($("commonNotes"), "p", entry);
+    if (!$("commonNotes").childElementCount)
+      put($("commonNotes"), "small", "Общих записей пока нет.");
     $("memory").replaceChildren();
-    for (const note of data.memory || [])
+    for (const note of data.memory || []) {
       put($("memory"), "p", note.text + " · версия " + note.revision);
+      if (data.shared) put($("memory"), "button", "Поделиться мыслью").onclick = () => {
+        $("settings").close();
+        thought("share", note.text);
+      };
+    }
     if (!data.memory?.length)
       put($("memory"), "small", "Личных записей пока нет.");
     for (const turn of data.turns) {
@@ -532,7 +598,20 @@
       if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
       put(question, "div", turn.text);
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
-      else put($("feed"), "small", labels[turn.status] || "Ответ недоступен");
+      else put($("feed"), "small", turn.status === "no_action" ? "Без ответа" : labels[turn.status] || "Ответ недоступен");
+      if (turn.delay != null)
+        put($("feed"), "small", turn.delay ? "Агент перенёс пробуждение на " + turn.delay + " мин. от этого решения" : "Агент приостановил плановые пробуждения");
+      if (turn.web?.length) {
+        const links = put($("feed"), "details", "");
+        put(links, "summary", "Источники поиска");
+        for (const url of turn.web) {
+          if (!/^https?:\/\//i.test(url)) continue;
+          const link = put(put(links, "p", ""), "a", url);
+          link.href = url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+      }
     }
   }
   let suspendedPosition;

@@ -1045,3 +1045,30 @@
     position: static;
   }
 }
+
+.habitat-page #mind:not([hidden]) {
+  display:flex;
+  justify-content:center;
+  gap:4px 12px;
+  flex-wrap:wrap;
+  margin-top:6px;
+}
+.habitat-page #mind button {
+  color:var(--green);
+  font-size:13px;
+  padding:4px;
+  min-height:32px;
+}
+.habitat-page #thoughtText {
+  background:var(--paper);
+  color:var(--ink);
+  border:1px solid var(--stroke);
+  border-radius:12px;
+  padding:14px;
+  width:100%;
+  font-size:16px;
+  margin:12px 0;
+}
+.habitat-page #thoughtForm[hidden],.habitat-page #mind[hidden] {display:none}
+.habitat-page #commonNotes p, .habitat-page #feed a, .habitat-page #watches {overflow-wrap:anywhere}
+.habitat-page #commonNotes p {border-top:1px solid var(--stroke);padding-top:12px}
