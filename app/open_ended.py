@@ -236,6 +236,14 @@ class OpenEnded(Lab):
             "SELECT id FROM events WHERE scope IN ('public',?) AND (?=0 OR kind!='wake') ORDER BY rowid DESC LIMIT 20",
             (scope, compact),
         ):
+            if (
+                compact
+                and db.execute(
+                    "SELECT 1 FROM revisions JOIN shelved USING(key) WHERE scope='public' AND operation=? AND key LIKE 'idea-%'",
+                    (r[0],),
+                ).fetchone()
+            ):
+                continue
             include([r[0]])
         frame.update(
             omitted_events=total - len(selected),

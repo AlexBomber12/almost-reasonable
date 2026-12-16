@@ -79,6 +79,21 @@ def test_habitat_browser():
                             ),
                             shared=["Мысль"],
                             posts=[dict(id="p", text="Почему море светится?")],
+                            plans=[
+                                dict(
+                                    name="ocean",
+                                    topic="Изучить свечение",
+                                    due="2026-03-01T10:00:00+00:00",
+                                )
+                            ],
+                            library=[
+                                dict(
+                                    ref="37",
+                                    query="waves",
+                                    excerpt="Подводные источники",
+                                    visibility="private",
+                                )
+                            ],
                             turns=[]
                             if len(sent) < 2
                             else [
@@ -141,6 +156,10 @@ def test_habitat_browser():
             expect(page.locator("#feed .activity")).to_have_text(
                 "Изучаю результаты · поиск 2"
             )
+            page.locator("#library").click()
+            expect(page.locator("#book")).to_contain_text("Изучить свечение")
+            expect(page.locator("#book")).to_contain_text("Подводные источники")
+            page.keyboard.press("Escape")
             page.locator("#feed summary").click()
             expect(page.locator("#feed details a")).to_be_visible()
             page.locator("#refresh").click()

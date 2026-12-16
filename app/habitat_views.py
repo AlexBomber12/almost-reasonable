@@ -2,7 +2,7 @@
 
 import json
 
-from app import initiative as init
+from app import initiative as init, fieldwork as fw
 from app.habitat import LabError, _json
 
 
@@ -31,6 +31,18 @@ class Portal:
             return self.home.status()
         if type(data) is not dict or data.get("confirmed") is not True:
             raise LabError("confirmation_required")
+        if (
+            set(data) == {"action", "confirmed", "id"} and data["action"] == "cancel"
+        ) or (
+            set(data) == {"action", "confirmed", "id", "request"}
+            and data["action"] == "continue"
+        ):
+            return fw.control(self.home, scope, data)
+        if set(data) == {"action", "confirmed", "text"} and data["action"] == "find":
+            from app.continuity_experiment import _text
+
+            with self.home._open() as db:
+                return dict(matches=fw.history(db, scope, _text(data["text"], 512)))
         if set(data) == {"action", "confirmed", "text"} and data["action"] == "share":
             return init.share(self.home, data["text"])
         if set(data) == {"action", "confirmed", "text", "id"} and data["action"] in (
@@ -127,7 +139,7 @@ class Portal:
                     )
                 counts = db.execute("""SELECT count(*) FILTER(WHERE model_kind='habitat-sol') AS pilot_slots,
                      count(*) FILTER(WHERE model_kind='habitat-project') AS project_operations,
-                     count(*) FILTER(WHERE status='unknown') AS unknown,
+                     count(*) FILTER(WHERE status='unknown' OR json_extract(result,'$.effect')='unknown') AS unknown,
                      count(*) FILTER(WHERE status='failed') AS failed,
                      max(json_extract(result,'$.observed_at')) FILTER(WHERE status='decided' AND scope='public') AS last_public
                      FROM operations""").fetchone()
@@ -156,6 +168,9 @@ class Portal:
             """,
                 (scope,),
             ).fetchall()
+            ready = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='notebook'"
+            ).fetchone()
             turns = []
             for key, body, text, status, raw, linked in reversed(rows):
                 result = json.loads(raw) if raw else {}
@@ -169,6 +184,15 @@ class Portal:
                         answer=decision.get("text", ""),
                     )
                 )
+                if ready:
+                    items = fw.materials(db, scope, key)
+                    turns[-1].update(
+                        fw.receipt(items),
+                        materials=items,
+                        web=fw.receipt(items)["urls"],
+                        memory_status=decision.get("memory_status"),
+                        can_resume=status in ("failed", "unknown", "cancelled"),
+                    )
                 if "progress" in result:
                     turns[-1]["progress"] = result["progress"]
                 receipt = db.execute(
@@ -197,6 +221,14 @@ class Portal:
                 if item["scope"] == scope
             ]
             result = dict(posts=posts, turns=turns, memory=memory)
+            if ready:
+                result.update(
+                    plans=fw.plans(db),
+                    clock=fw.clock(db),
+                    library=fw.library(db, scope),
+                    watches=init.summary(db),
+                    next_wake=self.home.status()["next_wake"],
+                )
             if init.enabled(db):
                 result["shared"] = init.shared(db)
                 result["common"] = [
@@ -229,6 +261,11 @@ class Portal:
                 "UPDATE intake SET body=NULL,digest='',started=coalesce(started,-rowid) WHERE scope=?",
                 (scope,),
             )
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='notebook'"
+            ).fetchone():
+                db.execute("DELETE FROM notebook WHERE scope=?", (scope,))
+                db.execute("UPDATE plans SET scope='public' WHERE scope=?", (scope,))
             db.execute("DELETE FROM revisions WHERE scope=?", (scope,))
             db.execute("DELETE FROM events WHERE scope=?", (scope,))
         return dict(status="erased")

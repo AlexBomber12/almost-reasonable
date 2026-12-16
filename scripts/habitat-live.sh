@@ -72,8 +72,8 @@ report=json.loads(docker("run","--rm","--network","none",*worker,image,
 if report.get("preflight")!="local_only":
     sys.exit("Check agent activation")
 print("Next wake UTC",report["next_wake_utc"],flush=True)
-setup="""from app.habitat_live import check,watch,Habitat,Path,datetime,UTC
-h=Habitat('/data/journal')
+setup="""from app.habitat_live import check,watch,Live,Path,datetime,UTC
+h=Live('/data/journal')
 p=Path('/data/threads/credentials.json')
 """
 probe="""import http.client,time,sys
@@ -85,7 +85,7 @@ for _ in range(20):
             r=c.getresponse()
             body=r.read()
             c.close()
-            if r.status!=code or (path.endswith('.js') and b'thoughtSubmit' not in body):
+            if r.status!=code or (path.endswith('.js') and b'findEntry' not in body):
                 sys.exit('Check chat')
         break
     except OSError:

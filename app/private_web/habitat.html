@@ -124,6 +124,7 @@
           <button type="button" id="lookup">Поиск в сети</button>
           <button type="button" id="shareIdea">Поделиться мыслью</button>
           <button type="button" id="showCommon">Общая память</button>
+          <button type="button" id="library">Исследования</button>
         </div>
         <label class="row hint"
           ><input type="checkbox" id="consent" required />Разрешаю сохранить
@@ -154,6 +155,21 @@
       <button class="primary" id="thoughtSubmit"></button>
     </form>
     <div id="commonNotes"></div>
+  </div>
+</dialog>
+<dialog id="book" aria-labelledby="bookTitle">
+  <div class="sheet">
+    <div class="row split"><h2 id="bookTitle">Исследования</h2>
+      <button class="icon" data-icon="x" aria-label="Закрыть"></button></div>
+    <p id="nextPlan"></p>
+    <div id="agenda"></div>
+    <form id="findForm">
+      <input id="findEntry" aria-label="Поиск по своей истории" placeholder="Поиск в истории и материалах" required maxlength="120">
+      <button class="primary">Найти</button>
+    </form>
+    <section id="matches" aria-live="polite"></section>
+    <h3>Последние материалы</h3>
+    <div id="entries"></div>
   </div>
 </dialog>
 <dialog id="settings" aria-label="Профиль">
