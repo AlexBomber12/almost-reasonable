@@ -247,6 +247,7 @@ class Live(Habitat):
                         raise
                     result = dict(
                         error="timeout",
+                        query=query,
                         excerpt="Нет ответа от поиска. Можно повторить запрос.",
                     )
                     failures += 1

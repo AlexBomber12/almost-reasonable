@@ -220,7 +220,9 @@ def test_retry(home):
     s = Retry(query="first", more=["retry"], idea="")
     assert run(home, s)["status"] == "decided"
     assert Portal(home).view("a")["turns"][0]["queries"] == ["retry"]
-    assert "timeout" in str(s.calls)
+    retry_frame = json.loads(s.calls[1]["input"][1]["content"])
+    assert retry_frame["private_search"][0]["error"] == "timeout"
+    assert retry_frame["private_search"][0]["query"] == "first"
 
 
 def test_erase_mid_search(home):
