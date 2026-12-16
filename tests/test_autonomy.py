@@ -286,3 +286,29 @@ def test_live_progress(home):
         dict(stage="read", number=2),
     ]
     assert "progress" not in Portal(home).view("a")["turns"][0]
+
+
+def test_manual_refinement(tmp_path):
+    h = Live.create(tmp_path / "lab")
+    h.cycle(NOW, Agent(delay=4320))
+    h.enqueue("b", "prior", "message", "unrelated private history")
+    h.cycle(NOW, Agent(delay=4320))
+    Portal(h).act(
+        "b", dict(action="research", id="manual", confirmed=True, text="optical audio")
+    )
+    s = Script(
+        query="optical audio",
+        more=[
+            "site:loc.gov optical audio",
+            "unrelated private history",
+            "password: private",
+        ],
+        idea="",
+    )
+    assert run(h, s)["status"] == "decided"
+    assert [c["input"] for c in s.calls if c["tools"]] == [
+        "optical audio",
+        "optical audio",
+        "site:loc.gov optical audio",
+    ]
+    assert Portal(h).view("b")["turns"][-1]["blocked"] == 2

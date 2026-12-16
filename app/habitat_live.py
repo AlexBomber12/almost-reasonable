@@ -150,6 +150,10 @@ def isolated_query(query, frame, manual):
             manual
             or not any(
                 item["scope"] != "public"
+                and not (
+                    item.get("id") == frame["trigger_id"]
+                    and item.get("source") in ("chat_search", "chat_research")
+                )
                 and (private := item["text"].strip().casefold())
                 and (private == decoded or (len(private) >= 12 and private in decoded))
                 for item in frame["sources"] + frame["memory"]
