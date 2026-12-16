@@ -517,3 +517,50 @@ def test_watch_reply(site):
     assert decide(h, "comment_on", "357 Question")["status"] == "decided"
     assert send(site) == "prepared"
     assert g.sent[-1]["reply_to_id"] == "357"
+
+
+def test_resume_twice(home):
+    class Service(Script):
+        def create(self, **req):
+            if len(self.calls) == 2 or not self.query:
+                raise TimeoutError
+            return super().create(**req)
+
+    for i, query in enumerate(["optical audio", "", "grooves"]):
+        assert run(live.Live(home.root), Service(query=query))["status"] == "failed"
+        ui = Portal(home)
+        turn = ui.view("a")["turns"][-1]
+        ui.act(
+            "a",
+            dict(
+                action="continue", id=turn["id"], request=f"retry-{i}", confirmed=True
+            ),
+        )
+    s = Script(query="", idea="")
+    assert run(home, s)["status"] == "decided"
+    frame = json.loads(s.calls[0]["input"][1]["content"])
+    assert frame["original_message"] == "PRIVATE question"
+    assert [r["query"] for r in frame["prior_research"]] == ["optical audio", "grooves"]
+
+
+def test_comment_limit(site):
+    h, p, g = site
+    mid = "123456789012345678"
+    with h._open() as db, db:
+        db.execute("INSERT INTO threads_seen VALUES(?,?)", (mid, "seen"))
+
+    class Reply:
+        def __init__(self):
+            self.calls = 0
+
+        def create(self, **req):
+            self.calls += 1
+            f = json.loads(req["input"][1]["content"])
+            v = Agent(30, "comment_on", mid + " " + "ю" * 500).complete(f)
+            return NS(status="completed", output=[], output_text=json.dumps(v))
+
+    s = Reply()
+    assert run(h, s)["decision"]["action"] == "comment_on"
+    assert s.calls == 1
+    assert send(site) == "prepared"
+    assert g.sent[-1]["text"] == "ю" * 500 and g.sent[-1]["reply_to_id"] == mid

@@ -112,6 +112,13 @@ remember — поиск по фрагменту или номеру # в сво�
         )
 
 
+def oversized(choice):
+    text = choice["text"]
+    if choice["action"] == "comment_on":
+        text = text.partition(" ")[2]
+    return choice["action"] in WRITES and len(text) > 500
+
+
 def target(db, op):
     # Each link must be a successful, generated read in this generation.
     while lookup := db.execute(
@@ -266,11 +273,7 @@ class Live(Habitat):
         self.memory_status = None
         if frame["scope"] == "public":
             choice = super()._complete(model, frame)
-            if (
-                isinstance(model, Independent)
-                and choice["action"] in WRITES
-                and len(choice["text"]) > 500
-            ):
+            if isinstance(model, Independent) and oversized(choice):
                 first = self._web_urls
                 frame["feedback"] = (
                     "Доставка не начата. До 500 символов на сообщение. Можно пересмотреть решение, оставить черновик или отказаться."
@@ -278,7 +281,7 @@ class Live(Habitat):
                 frame["proposal"] = choice
                 choice = super()._complete(model, frame)
                 self._web_urls = list(dict.fromkeys(first + self._web_urls))
-                if choice["action"] in WRITES and len(choice["text"]) > 500:
+                if oversized(choice):
                     choice["action"] = "draft"
                     choice["reason"] = (
                         "Сохранено без отправки после повторного превышения 500 символов."
@@ -296,11 +299,19 @@ class Live(Habitat):
         with self._open() as db:
             recent = fw.materials(db, scope, op)
             if resuming:
-                frame["original_message"] = db.execute(
-                    "SELECT text FROM events WHERE id=? AND scope=?",
-                    (source[7:], scope),
-                ).fetchone()[0]
-                frame["prior_research"] = fw.window(fw.materials(db, scope, source[7:]))
+                chain = []
+                parent = source
+                while parent.startswith("resume:"):
+                    previous = parent[7:]
+                    message, parent = db.execute(
+                        "SELECT text,source FROM events WHERE id=? AND scope=?",
+                        (previous, scope),
+                    ).fetchone()
+                    chain.append(fw.materials(db, scope, previous))
+                frame["original_message"] = message
+                frame["prior_research"] = fw.window(
+                    [item for group in reversed(chain) for item in group]
+                )
             frame["library_index"] = [
                 (i["ref"], i.get("query", "")[:100]) for i in fw.library(db, scope)
             ]
