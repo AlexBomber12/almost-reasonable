@@ -13,6 +13,7 @@ from hashlib import sha256
 import json
 from time import monotonic
 
+from app import fieldwork as fw
 from app.continuity_experiment import LabError, _id, _json, _text
 from app.continuity_sol import SCHEMA, Sol, _object
 from app.open_ended import OpenEnded
@@ -66,7 +67,8 @@ class Habitat(OpenEnded):
     @staticmethod
     def _require_active(db, frame):
         if not db.execute(
-            "SELECT 1 FROM events WHERE id=?", (frame["trigger_id"],)
+            "SELECT 1 FROM events WHERE id=? AND NOT EXISTS(SELECT 1 FROM operations WHERE id=events.id AND status='cancelled')",
+            (frame["trigger_id"],),
         ).fetchone():
             raise LabError("stopped")
 
@@ -156,15 +158,21 @@ class Habitat(OpenEnded):
             row = db.execute(
                 "SELECT stopped,next_wake,watermark FROM control"
             ).fetchone()
+            due = row[1]
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='plans'").fetchone():
+                due = min(
+                    [p["due"] for p in fw.plans(db)] + ([] if due is None else [due]),
+                    default=None,
+                )
             return dict(
                 stopped=bool(row[0]),
                 inherited_posts=db.execute(
                     "SELECT coalesce(MAX(posts),0) FROM archive"
                 ).fetchone()[0],
-                next_wake=row[1],
+                next_wake=due,
                 observed=row[2],
                 queued=db.execute(
-                    "SELECT COUNT(*) FROM intake WHERE started IS NULL"
+                    "SELECT COUNT(*) FROM intake WHERE started IS NULL OR id IN (SELECT id FROM operations WHERE status='yielded')"
                 ).fetchone()[0],
                 last_status=db.execute(
                     "SELECT (SELECT status FROM operations ORDER BY rowid DESC LIMIT 1)"
@@ -192,7 +200,9 @@ class Habitat(OpenEnded):
             {"post", "comment", "research"} if scope == "public" else {"message"}
         ):
             raise LabError("invalid_event_kind")
-        _text(text)
+        _text(text, 8192 if kind == "message" else 2048)
+        if kind == "message" and len(text) > 2048:
+            raise LabError("invalid_text")
         _text(source, 512, empty=kind == "message")
         if parent is not None and kind in {"message", "comment"}:
             parent = _key("public", parent)
@@ -256,10 +266,7 @@ class Habitat(OpenEnded):
                     raise LabError("clock_regressed")
                 db.execute("UPDATE control SET watermark=?", (now.isoformat(),))
                 if due is not None and now.isoformat() >= due:
-                    # One offer even after a long outage. No topic or task.
-                    db.execute(
-                        "DELETE FROM intake WHERE started IS NULL AND id LIKE 'wake-%'"
-                    )
+                    # An already offered wake survives later scheduling changes.
                     wake = "wake-" + now.strftime("%Y%m%d%H%M%S%f")
                     db.execute(
                         "INSERT INTO intake VALUES(?, 'public','',?,NULL)",
@@ -269,11 +276,20 @@ class Habitat(OpenEnded):
                         "UPDATE control SET next_wake=?",
                         ((now + timedelta(hours=6)).isoformat(),),
                     )
+                if getattr(self, "chat_schedule", False):
+                    if due is not None and now.isoformat() >= due:
+                        db.execute("DELETE FROM reserve_clock")
+                        db.execute(
+                            "INSERT INTO reserve_clock SELECT next_wake FROM control"
+                        )
+                    fw.offer(db, now)
+                    if due is None:
+                        due = db.execute("SELECT min(due) FROM plans").fetchone()[0]
                 # Oldest turn within the least recently served audience.
                 row = db.execute("""
                   SELECT id,scope,body,started FROM intake i
-                  WHERE NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id)
-                  ORDER BY started IS NULL,
+                  WHERE NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status!='yielded')
+                  ORDER BY (started IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded')),
                     coalesce((SELECT MAX(j.started) FROM intake j WHERE j.scope=i.scope),0),
                     i.rowid LIMIT 1
                 """).fetchone()
@@ -288,6 +304,11 @@ class Habitat(OpenEnded):
                     )
                     db.execute(
                         "UPDATE intake SET body=NULL,started=(SELECT coalesce(MAX(started),0)+1 FROM intake) WHERE id=?",
+                        (key,),
+                    )
+                else:
+                    db.execute(
+                        "UPDATE intake SET started=(SELECT MAX(started)+1 FROM intake) WHERE id=?",
                         (key,),
                     )
             self._epoch = epoch
@@ -310,9 +331,9 @@ class Habitat(OpenEnded):
                 )
             self._now = now
             result = self._step_locked(key, key, model, monotonic())
-            if (
-                isinstance(model, ProjectSol)
-                and result.get("error") == "budget_blocked"
+            if isinstance(model, ProjectSol) and (
+                result.get("error") == "budget_blocked"
+                or result.get("decision", {}).get("memory_status") == "budget_blocked"
             ):
                 self.stop(True)
             return result
@@ -335,9 +356,28 @@ class Habitat(OpenEnded):
                 or (delay != 0 and not 15 <= delay <= 525600)
             ):
                 raise LabError("invalid_decision")
-            due = (self._now + timedelta(minutes=delay)).isoformat() if delay else None
-            db.execute("UPDATE control SET next_wake=?", (due,))
-            db.execute("DELETE FROM intake WHERE started IS NULL AND id LIKE 'wake-%'")
+            start = self._now + (
+                self._elapsed()
+                if getattr(self, "chat_schedule", False)
+                else timedelta()
+            )
+            due = (start + timedelta(minutes=delay)).isoformat() if delay else None
+            if frame["scope"] == "public":
+                db.execute("UPDATE control SET next_wake=?", (due,))
+                if getattr(self, "chat_schedule", False):
+                    db.execute("DELETE FROM reserve_clock")
+            else:
+                name = db.execute(
+                    "SELECT coalesce((SELECT name FROM plans WHERE scope=? LIMIT 1),'dialog-'||lower(hex(randomblob(8))))",
+                    (frame["scope"],),
+                ).fetchone()[0]
+                fw.schedule(
+                    db,
+                    name,
+                    frame["scope"],
+                    due,
+                    "Время, выбранное в разговоре",
+                )
         updates = super()._validate(
             db, {k: v for k, v in value.items() if k != "wake_minutes"}, frame
         )

@@ -1101,3 +1101,16 @@
 }
 .habitat-page #feed .research summary + * { margin-top: 10px }
 .habitat-page #feed .research a { color: var(--green) }
+
+.habitat-page #book { width: min(94vw, 680px); }
+.habitat-page #book .sheet { overflow-wrap: anywhere; max-height: 84dvh; overflow-y: auto; }
+.habitat-page #findForm { display: flex; gap: 8px; margin: 20px 0; }
+.habitat-page #findEntry { min-width: 0; flex: 1; background: var(--paper); color: var(--ink); font-size: 16px; border: 1px solid var(--stroke); border-radius: 12px; padding: 10px 12px; }
+.habitat-page #book summary { cursor: pointer; font-weight: 600; }
+.habitat-page #book details { border-top: 1px solid var(--stroke); padding: 12px 0; }
+.habitat-page #book details p { white-space: pre-wrap; line-height: 1.55; }
+.habitat-page #book a, .habitat-page #book small { display: block; color: var(--green); margin: 8px 0; }
+.habitat-page #nextPlan { font-size: 14px; color: var(--green); margin-top: 8px; }
+.habitat-page #agenda p { margin: 0 0 12px; }
+.habitat-page #book h3 { margin: 20px 0 12px; }
+.habitat-page #feed .link { color: var(--green); font-size: 14px; }

@@ -7,6 +7,7 @@ import json
 import re
 from urllib.parse import urlencode
 
+from app import fieldwork as fw, world
 from app.habitat import _json, _text, LabError, _key
 from app.habitat_feed import require, credentials, number
 from app.habitat_threads import _authorize
@@ -16,6 +17,7 @@ ACTIONS = ("watch", "watch_wake", "unwatch", "archive", "restore")
 
 
 def ensure(db):
+    fw.ensure(db)
     db.execute("""CREATE TABLE IF NOT EXISTS observations(
         source TEXT PRIMARY KEY, mode TEXT, last TEXT, checked TEXT, state TEXT, version TEXT)""")
     db.execute("CREATE TABLE IF NOT EXISTS shelved(key TEXT PRIMARY KEY)")
@@ -82,9 +84,12 @@ def plan(db, action, text, op):
         return
     kind, _, q = _text(text, 200).partition(" ")
     require(
-        kind in ("threads_profile", "threads_search", "threads_conversation")
+        kind
+        in ("threads_profile", "threads_search", "threads_conversation", *world.SOURCES)
         and q.strip()
     )
+    if kind in world.SOURCES:
+        world.address(q)
     if kind == "threads_profile":
         require(re.fullmatch(r"[a-zA-Z0-9._]+", q))
     if kind == "threads_conversation":
@@ -113,7 +118,15 @@ def cards(rows):
         if len(line.encode()) > 1950:
             line = _json(meta | dict(text=body[:240], truncated=True))
         if len(("\n".join(lines + [line])).encode()) > 2000:
-            lines.append(_json(dict(omitted=len(rows) - len(lines))))
+            omitted = rows[len(lines) :]
+            lines.append(
+                _json(
+                    dict(
+                        omitted=len(omitted),
+                        ids=[str(i.get("id", ""))[:24] for i in omitted[:30]],
+                    )
+                )
+            )
             break
         lines.append(line)
     return "\n".join(lines)
@@ -150,15 +163,10 @@ def http_sample(lang):
 
 
 def recall(db, text):
-    rows = db.execute(
-        """SELECT ref,body FROM (
-        SELECT id AS ref,text AS body FROM events WHERE scope='public' AND kind!='wake'
-        UNION ALL SELECT key,json_extract(payload,'$.text') FROM revisions WHERE scope='public'
-        UNION ALL SELECT id,json_extract(result,'$.decision.text') FROM operations WHERE scope='public' AND status='decided'
-        ) WHERE instr(lower(body),lower(?)) OR ref=? LIMIT 10""",
-        (text, text),
-    )
-    return cards([dict(id=r[0], text=r[1]) for r in rows])
+    results = fw.history(db, "public", text)
+    if text.startswith("#"):
+        return _json(results)[:8000]
+    return cards(results)
 
 
 def private_search(model, query):
@@ -199,7 +207,7 @@ def observe(home, path, now, api):
         ).fetchall()
         if not pending:
             return
-        account, uid, token, *_ = credentials(path, now)
+        account = db.execute("SELECT account FROM archive").fetchone()[0]
 
         def get(route, params):
             _authorize(db, account)
@@ -208,12 +216,22 @@ def observe(home, path, now, api):
             )
             return api("v1.0/" + route, token, params)
 
-        me = get("me", dict(fields="id,username"))
-        require(me["id"] == uid and me["username"] == account)
         for source, mode, last, version in pending:
             kind, q = source.split(" ", 1)
             try:
-                rows = social(kind, q, get)
+                _authorize(db, account)
+                require(
+                    db.execute("SELECT generation FROM control").fetchone()[0]
+                    == epoch[0]
+                )
+                if kind in world.SOURCES:
+                    rows = world.read(kind, q)
+                else:
+                    expected, uid, token, *_ = credentials(path, now)
+                    require(expected == account)
+                    me = get("me", dict(fields="id,username"))
+                    require(me["id"] == uid and me["username"] == account)
+                    rows = social(kind, q, get)
                 seen = json.loads(last or "[]")
                 new = [
                     r
@@ -239,6 +257,18 @@ def observe(home, path, now, api):
                 )
                 if not changed.rowcount or not body:
                     continue
+                for item in new:
+                    if kind.startswith("threads_"):
+                        db.execute(
+                            "INSERT OR REPLACE INTO threads_seen VALUES(?,?)",
+                            (item["id"], version),
+                        )
+                    fw.record(
+                        db,
+                        "public",
+                        version,
+                        fw.entry(kind, q, item),
+                    )
                 key = _key(
                     "public",
                     sha256(

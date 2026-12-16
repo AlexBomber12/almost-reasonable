@@ -25,6 +25,10 @@ class LabError(ValueError):
     """A bounded, payload-free diagnostic code."""
 
 
+class YieldTurn(Exception):
+    """Continue a checkpointed search after another audience gets a turn."""
+
+
 class ModelFailure(LabError):
     """A model boundary's sanitized failure, never an intentional no_action."""
 
@@ -459,6 +463,9 @@ class Lab:
         with self._open() as db, db:
             db.execute("BEGIN IMMEDIATE")
             self._recover(db)
+            db.execute(
+                "DELETE FROM operations WHERE id=? AND status='yielded'", (operation,)
+            )
             existing = db.execute(
                 "SELECT event,result FROM operations WHERE id=?", (operation,)
             ).fetchone()
@@ -539,6 +546,8 @@ class Lab:
                         if private is not None:
                             self._context(db, private[0])
                 result = candidate
+        except YieldTurn:
+            result.update(status="yielded")
         except Exception as error:
             code = str(error) if isinstance(error, LabError) else "provider_error"
             allowed = {
@@ -577,9 +586,14 @@ class Lab:
         result["observed_at"] = datetime.now(UTC).isoformat()
         with self._open() as db, db:
             saved = db.execute(
-                "UPDATE operations SET status=?,result=? WHERE id=? AND status!='erased'",
+                "UPDATE operations SET status=?,result=? WHERE id=? AND status NOT IN ('erased','cancelled')",
                 (result["status"], _json(result), operation),
             )
             if not saved.rowcount:
-                return dict(scope=scope, status="erased")
+                return dict(
+                    scope=scope,
+                    status=db.execute(
+                        "SELECT status FROM operations WHERE id=?", (operation,)
+                    ).fetchone()[0],
+                )
         return result

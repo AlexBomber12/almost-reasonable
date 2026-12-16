@@ -20,6 +20,14 @@
   };
   const labels = {
     queued: "В очереди",
+    yielded: "Материалы сохранены. Жду очереди.",
+    cancelled: "Исследование отменено",
+    plan: "Новый план",
+    cancel_plan: "План снят",
+    comment_on: "Ответ на запись",
+    continue_read: "Продолжение исследования",
+    page: "Страница",
+    feed: "Лента",
     running: "Готовится ответ",
     unknown: "Результат не подтверждён. Повтор может создать второй запрос.",
     no_action: "Без публикации",
@@ -524,12 +532,12 @@
         c.next_wake === null ? "Пауза до события" : date(c.next_wake),
       ],
       ["Последнее публичное решение", date(c.last_public)],
-      ["Операции с бюджетом OpenAI", c.project_operations || 0],
+      ["Ходы агента (без подсчёта запросов)", c.project_operations || 0],
       ["Операции с лимитом вызовов", c.pilot_slots || 0],
-      ["Неизвестный исход", c.unknown || 0],
+      ["Не подтверждено решений и отправок", c.unknown || 0],
       ["Ошибки", c.failed || 0],
       ["Последняя отправка в Threads", effects[data.decisions?.find(
-        (item) => ["publish", "respond"].includes(item.action)
+        (item) => ["publish", "respond","comment_on"].includes(item.action)
       )?.effect] || "Пока нет"],
       ["В очереди", c.queued],
       ["Архив профиля", c.inherited_posts],
@@ -546,7 +554,7 @@
     const lookup = mode === "search", view = mode === "common";
     $("thoughtTitle").textContent = view ? "Общая память" : lookup ? "Поиск в сети" : "Поделиться мыслью";
     $("thoughtHint").textContent = view ? "Эти записи доступны агенту и обоим участникам." :
-      lookup ? "Запрос уйдёт в веб-поиск. Агент может уточнять его и проверять другие источники. Результаты останутся в личном чате." :
+      lookup ? "Агент может уточнять запрос, проверять источники и сохранять обезличенные темы в общей памяти для обоих участников и Threads. Справки останутся в личном чате." :
       "Проверьте текст. Он станет доступен обоим участникам и агенту для будущих публикаций. Удаление личной истории его не удалит.";
     $("thoughtForm").hidden = view;
     $("commonNotes").hidden = !view;
@@ -579,7 +587,79 @@
       $("thoughtHint").textContent = "Не удалось подтвердить сохранение. Проверьте историю перед повтором.";
     } finally { $("thoughtSubmit").disabled = false; }
   };
+  let shelf, findVersion = 0;
+  function material(parent, title, text, links = []) {
+    const row = put(parent, "details", "");
+    put(row, "summary", title);
+    put(row, "p", text);
+    for (const url of links) {
+      if (!/^https?:\/\//i.test(url)) continue;
+      const link = put(row, "a", url);
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+  }
+  $("library").onclick = () => {
+    const reason = {fallback:"Резервная проверка",chosen:"Выбранное пробуждение",plan:"Ближайший план"};
+    $("nextPlan").textContent = shelf.next_wake ? (reason[shelf.clock] || "Пробуждение") + " · " + date(shelf.next_wake) : "Пауза до события";
+    const agenda = $("agenda"), entries = $("entries");
+    agenda.replaceChildren();
+    entries.replaceChildren();
+    for (const p of shelf.plans || []) {
+      put(agenda, "small", date(p.due));
+      put(agenda, "p", p.topic);
+    }
+    for (const watch of shelf.watches || []) {
+      if (watch.mode === "system") continue;
+      put(agenda, "small", watch.mode === "watch_wake" ? "С пробуждением" : "Наблюдение");
+      const state = {pending:"Жду первой проверки",ok:"Без изменений",changed:"Есть изменения",unavailable:"Источник недоступен"};
+      put(agenda, "p", watch.source + " · " + state[watch.state] + " · " + date(watch.checked));
+    }
+    for (const item of shelf.library || []) {
+      const area = item.visibility === "public" ? "Общее" : "Личное";
+      material(entries, area + " · #" + item.ref + " · " + (item.query || item.term || "Попытка"), item.excerpt, item.urls);
+    }
+    if (!entries.childElementCount) put(entries, "p", "Сохранённых материалов пока нет.");
+    $("book").showModal();
+  };
+  $("book").onclose = () => {
+    findVersion++;
+    $("matches").replaceChildren();
+    $("entries").replaceChildren();
+    $("findEntry").value = "";
+  };
+  $("findForm").onsubmit = async event => {
+    event.preventDefault();
+    const version = ++findVersion, target = $("matches");
+    target.textContent = "Ищу…";
+    try {
+      const data = await request("/api/messages", {action:"find", confirmed:true, text:$("findEntry").value.trim()});
+      if (version !== findVersion) return;
+      target.replaceChildren();
+      for (const row of data.matches) {
+        if (row.id.startsWith("#")) {
+          const item = JSON.parse(row.text);
+          material(target, row.id + " · " + (item.query || item.term || "Материал"), item.excerpt, item.urls);
+        } else material(target, short(row.text, 90), row.text);
+      }
+      if (!data.matches.length) target.textContent = "Совпадений нет.";
+    } catch {
+      if (version === findVersion) target.textContent = "Не удалось выполнить поиск.";
+    }
+  };
+  function researchAction(turn, action, title) {
+    const button = put($("feed"), "button", title, "link");
+    button.type = "button";
+    button.onclick = () => {
+      const payload = {action,id:turn.id,confirmed:true};
+      if (action === "continue") payload.request = crypto.randomUUID();
+      mutate(payload);
+    };
+  }
   function renderChat(data) {
+    shelf = data;
+    $("library").hidden = !data.library;
     $("mind").hidden = !data.shared;
     $("commonNotes").replaceChildren();
     for (const entry of [...(data.shared || []), ...(data.common || [])])
@@ -600,7 +680,12 @@
       const question = put($("feed"), "article", "", "bubble");
       if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
       put(question, "div", turn.text);
-      if (turn.status === "running") {
+      if (turn.status === "running" || turn.status === "yielded") {
+        if (turn.status === "yielded") {
+          put($("feed"), "p", labels.yielded, "activity");
+          researchAction(turn,"cancel","Отменить");
+          continue;
+        }
         const step = turn.progress;
         const activity = {
           search: "Ищу в интернете",
@@ -608,13 +693,16 @@
           refine: "Обдумываю следующий шаг",
         }[step?.stage] || "Обдумываю ответ";
         put($("feed"), "p", activity + (step?.number ? " · поиск " + step.number : ""), "activity");
+        if (turn.id) researchAction(turn,"cancel","Отменить этот запрос");
         continue;
       }
+      if (turn.memory_status) put($("feed"), "small", "Тема не попала в общую память. " + (turn.memory_status === "withheld" ? "Не прошла проверку приватности." : "Проверка недоступна."));
+      if (turn.can_resume) researchAction(turn,"continue","Продолжить с сохранёнными материалами");
       if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
       else put($("feed"), "small", turn.status === "no_action" ? "Без ответа" : labels[turn.status] || "Ответ недоступен");
       if (turn.delay != null)
-        put($("feed"), "small", turn.delay ? "Агент перенёс пробуждение на " + turn.delay + " мин. от этого решения" : "Агент приостановил плановые пробуждения");
+        put($("feed"), "small", turn.delay ? "При ответе агент назначил отдельное пробуждение через " + turn.delay + " мин. от этого решения" : "Агент снял таймер этого разговора");
       if (turn.web?.length || turn.queries?.length || turn.blocked || turn.failures) {
         const links = put($("feed"), "details", "", "research");
         links.dataset.turn = turn.id;
@@ -670,9 +758,9 @@
         : "";
       if (
         !owner &&
-        data.turns.some((t) => ["queued", "running"].includes(t.status))
+        data.turns.some((t) => ["queued", "running", "yielded"].includes(t.status))
       ) {
-        if (remaining > 0 || data.turns.some(t => t.status === "running"))
+        if (remaining > 0 || data.turns.some(t => ["running","yielded"].includes(t.status)))
           timer = setTimeout(() => refresh(Math.max(0, remaining - 1)), remaining > 0 ? 2000 : 5000);
         else
           $("notice").textContent =
@@ -695,7 +783,7 @@
     $("erase").disabled = true;
     try {
       await request("/api/messages", data);
-      if (!owner && !["stop", "resume"].includes(data.action)) {
+      if (!owner && ["send","erase"].includes(data.action)) {
         pending = null;
         editor.readOnly = false;
         editor.value = "";
@@ -751,8 +839,8 @@
         "»):\n"
       : "";
     const text = context + editor.value;
-    if (new TextEncoder().encode(text).length > 2048) {
-      $("notice").textContent = "Сократите сообщение до 2048 байт.";
+    if (Array.from(text).length > 2048) {
+      $("notice").textContent = "Сократите сообщение с цитатой до 2048 символов.";
       return;
     }
     pending ??= {
@@ -777,7 +865,7 @@
   $("erase").onclick = () => {
     if (
       confirm(
-        "Удалить все ваши сообщения, ответы и память в этом диалоге? Восстановить их в чате будет невозможно.",
+        "Удалить личные сообщения, материалы и память? Общие темы и планы останутся. Отменить удаление нельзя.",
       )
     ) {
       $("settings").close();
