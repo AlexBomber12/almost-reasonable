@@ -12,6 +12,7 @@ from tests.test_habitat_feed import setup
 from tests.test_habitat import NOW, Agent
 from tests.test_habitat_live import Graph
 from tests.test_initiative import model
+from tests.test_autonomy import Script, run
 
 
 def test_two_people_one_agent(tmp_path):
@@ -85,6 +86,20 @@ def test_two_people_one_agent(tmp_path):
             assert len(graph.sent) == 2
             a.reload()
             expect(a.locator("#posts")).to_contain_text("Опубликовано")
+            a.locator("#consent").check()
+            a.get_by_label("Сообщение", exact=True).fill("PRIVATE ordinary message")
+            a.locator("#send").click()
+            expect(a.locator("#feed")).to_contain_text("PRIVATE ordinary message")
+            script = Script()
+            assert run(home, script, due)["status"] == "decided"
+            a.locator("#refresh").click()
+            expect(a.locator("#feed")).to_contain_text(script.query)
+            expect(a.locator("#feed")).to_contain_text(script.idea)
+            b.reload()
+            b.locator("#showCommon").click()
+            expect(b.locator("#commonNotes")).to_contain_text(script.idea)
+            expect(b.locator("body")).not_to_contain_text(script.query)
+            expect(b.locator("body")).not_to_contain_text("PRIVATE ordinary message")
             a.locator("#control").click()
             a.locator("#switch").click()
             expect(a.locator("#switch")).to_have_text("Возобновить")

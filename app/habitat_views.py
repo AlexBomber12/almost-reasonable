@@ -44,6 +44,11 @@ class Portal:
             )
         if data == dict(action="erase", confirmed=True):
             return self._erase(scope)
+        source = ""
+        if data.get("autonomy") is True:
+            data = data.copy()
+            del data["autonomy"]
+            source = "chat_agent"
         if (
             set(data) != {"action", "id", "text", "post", "confirmed"}
             or data["action"] != "send"
@@ -56,7 +61,7 @@ class Portal:
             raise LabError("post_missing")
         return dict(
             status=self.home.enqueue(
-                scope, data["id"], "message", data["text"], parent=parent
+                scope, data["id"], "message", data["text"], source=source, parent=parent
             )
         )
 
@@ -165,7 +170,11 @@ class Portal:
                     (scope, key),
                 ).fetchone()
                 if receipt:
-                    turns[-1]["web"] = json.loads(receipt[0])["urls"]
+                    search = json.loads(receipt[0])
+                    turns[-1]["web"] = search["urls"]
+                    turns[-1]["query"] = search.get("query")
+                if "intention" in decision:
+                    turns[-1]["intention"] = decision["intention"]
                 if decision.get("wake_minutes") is not None:
                     turns[-1]["delay"] = decision["wake_minutes"]
             memory = [
@@ -188,7 +197,7 @@ class Portal:
         return result
 
     def _erase(self, scope):
-        # Private inputs never flow to public decisions in this pilot. Keep
+        # Shared interests have their own public provenance. Keep
         # only spent operation identities and fences against a delayed retry.
         with self.home._open() as db, db:
             db.execute("PRAGMA secure_delete=ON")
