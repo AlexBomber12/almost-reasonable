@@ -88,7 +88,8 @@ def clean(text):
 def read(kind, url):
     body = download(url).decode("utf-8-sig")
     if kind == "page":
-        return [entry(url, clean(body))]
+        text = clean(body)
+        return [entry(url, text) | dict(document=text)]
     require(
         "<!DOCTYPE" not in body.upper()
         and "<!ENTITY" not in body.upper()

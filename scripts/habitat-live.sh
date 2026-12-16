@@ -33,6 +33,40 @@ def running(c):
     return inspect(c,".State.Running")=="true"
 
 names = docker("ps","-a","--format","{{.Names}}").splitlines()
+# Persist identifiers before renaming anything. Only this transaction's
+# replacements may be removed during a restart after a hard interruption.
+manifest=base/"install.json"
+def save(record):
+    temp=base/"install.json.tmp"
+    with temp.open("w") as stream:
+        json.dump(record,stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temp.replace(manifest)
+
+if manifest.exists():
+    record=json.loads(manifest.read_text())
+    for name,old in record["old"].items():
+        if name not in (agent, chat, reader): sys.exit("Unexpected install entry")
+        prev=name+"-previous"
+        if prev in names and inspect(prev,".Id")!=old:
+            sys.exit("Unexpected previous container "+name)
+        if record["committed"]:
+            if prev in names: docker("rm",prev)
+            continue
+        if prev in names:
+            if name in names:
+                if inspect(name,'index .Config.Labels "ar.install"')!=record["transaction"]:
+                    sys.exit("Unexpected replacement "+name)
+                docker("rm","-f",name)
+            docker("rename",prev,name)
+        elif name not in names or inspect(name,".Id")!=old:
+            sys.exit("Missing original "+name)
+        if not running(name): docker("start",name)
+    manifest.unlink()
+    print("Recovered interrupted install",flush=True)
+    names = docker("ps","-a","--format","{{.Names}}").splitlines()
+
 for name in (agent, chat, reader):
     if not running(name) or name+"-previous" in names:
         sys.exit("Check container "+name)
@@ -92,6 +126,8 @@ for _ in range(20):
         time.sleep(.5)
 else: sys.exit('Chat unavailable')
 """
+record=dict(old={name:inspect(name,".Id") for name in (reader,chat,agent)},transaction=os.urandom(16).hex(),committed=False)
+save(record)
 previous=[]
 created=[]
 def retire(name):
@@ -99,7 +135,7 @@ def retire(name):
     previous.append(name)
     docker("stop","-t","50",name+"-previous")
 def start(name,opts,*cmd):
-    ident=docker("create","--restart","unless-stopped","--name",name,*opts,image,*cmd)
+    ident=docker("create","--restart","unless-stopped","--name",name,"--label","ar.install="+record["transaction"],*opts,image,*cmd)
     created.append(ident)
     docker("start",ident)
 try:
@@ -125,8 +161,12 @@ except BaseException:
     for name in reversed(previous):
         docker("rename",name+"-previous",name)
         if not running(name): docker("start",name)
+    manifest.unlink()
     raise
+record["committed"]=True
+save(record)
 for name in previous:
     docker("rm",name+"-previous")
+manifest.unlink()
 print("Live. Shared memory, search and Threads enabled. X API:",bool(extra))
 PY

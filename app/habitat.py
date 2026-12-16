@@ -155,29 +155,28 @@ class Habitat(OpenEnded):
     def status(self):
         with self._open() as db, db:
             db.execute("BEGIN")
-            row = db.execute(
-                "SELECT stopped,next_wake,watermark FROM control"
-            ).fetchone()
-            due = row[1]
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='plans'").fetchone():
-                due = min(
-                    [p["due"] for p in fw.plans(db)] + ([] if due is None else [due]),
-                    default=None,
-                )
-            return dict(
-                stopped=bool(row[0]),
-                inherited_posts=db.execute(
-                    "SELECT coalesce(MAX(posts),0) FROM archive"
-                ).fetchone()[0],
-                next_wake=due,
-                observed=row[2],
-                queued=db.execute(
-                    "SELECT COUNT(*) FROM intake WHERE started IS NULL OR id IN (SELECT id FROM operations WHERE status='yielded')"
-                ).fetchone()[0],
-                last_status=db.execute(
-                    "SELECT (SELECT status FROM operations ORDER BY rowid DESC LIMIT 1)"
-                ).fetchone()[0],
-            )
+            return self.snapshot_status(db)
+
+    @staticmethod
+    def snapshot_status(db):
+        # A second reader can block behind a pending commit which itself
+        # needs the first reader to finish. Reuse the caller's snapshot.
+        row = db.execute("SELECT stopped,next_wake,watermark FROM control").fetchone()
+        due = fw.next_due(db, row[1])
+        return dict(
+            stopped=bool(row[0]),
+            inherited_posts=db.execute(
+                "SELECT coalesce(MAX(posts),0) FROM archive"
+            ).fetchone()[0],
+            next_wake=due,
+            observed=row[2],
+            queued=db.execute(
+                "SELECT COUNT(*) FROM intake WHERE started IS NULL OR id IN (SELECT id FROM operations WHERE status='yielded')"
+            ).fetchone()[0],
+            last_status=db.execute(
+                "SELECT (SELECT status FROM operations ORDER BY rowid DESC LIMIT 1)"
+            ).fetchone()[0],
+        )
 
     def result(self, scope, external):
         key = _key(self._scope(scope), external)
@@ -291,6 +290,7 @@ class Habitat(OpenEnded):
                   WHERE NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status!='yielded')
                   ORDER BY (started IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded')),
                     coalesce((SELECT MAX(j.started) FROM intake j WHERE j.scope=i.scope),0),
+                    EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded'),
                     i.rowid LIMIT 1
                 """).fetchone()
                 if row is None:
@@ -353,7 +353,12 @@ class Habitat(OpenEnded):
                     and not getattr(self, "chat_schedule", False)
                 )
                 or type(delay) is not int
-                or (delay != 0 and not 15 <= delay <= 525600)
+                or (
+                    delay != 0
+                    and not (1 if getattr(self, "chat_schedule", False) else 15)
+                    <= delay
+                    <= 525600
+                )
             ):
                 raise LabError("invalid_decision")
             start = self._now + (
