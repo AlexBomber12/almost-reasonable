@@ -597,6 +597,8 @@
       const question = put($("feed"), "article", "", "bubble");
       if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
       put(question, "div", turn.text);
+      if (turn.query) put($("feed"), "p", "Искал в сети · " + turn.query, "hint");
+      if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
       else put($("feed"), "small", turn.status === "no_action" ? "Без ответа" : labels[turn.status] || "Ответ недоступен");
       if (turn.delay != null)
@@ -732,6 +734,7 @@
     }
     pending ??= {
       action: "send",
+      autonomy: true,
       id: crypto.randomUUID(),
       post: selected?.id || null,
       text,
