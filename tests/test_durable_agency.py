@@ -163,3 +163,26 @@ def test_history_pages(home):
         assert not fw.history(db, "b", "@chat")
         assert not fw.history(db, "public", "@chat")
         assert not fw.history(db, "a", "@posts")
+
+
+def test_portal_status_uses_current_snapshot(site, monkeypatch):
+    from contextlib import contextmanager
+
+    h, _, _ = site
+    original = h._open
+    active = False
+
+    @contextmanager
+    def single():
+        nonlocal active
+        assert not active, "nested reader can deadlock against a pending SQLite commit"
+        with original() as db:
+            active = True
+            try:
+                yield db
+            finally:
+                active = False
+
+    monkeypatch.setattr(h, "_open", single)
+    view = Portal(h, owner_participant="a").view("a")
+    assert view["next_wake"] == view["management"]["control"]["next_wake"]

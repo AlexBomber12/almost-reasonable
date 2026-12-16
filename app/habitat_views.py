@@ -147,7 +147,7 @@ class Portal:
                      max(json_extract(result,'$.observed_at')) FILTER(WHERE status='decided' AND scope='public') AS last_public
                      FROM operations""").fetchone()
                 return dict(
-                    control=self.home.status() | dict(counts),
+                    control=self.home.snapshot_status(db) | dict(counts),
                     decisions=decisions,
                     observations=init.summary(db) if init.enabled(db) else [],
                 )
@@ -230,7 +230,7 @@ class Portal:
                     clock=fw.clock(db),
                     library=fw.library(db, scope),
                     watches=init.summary(db),
-                    next_wake=self.home.status()["next_wake"],
+                    next_wake=self.home.snapshot_status(db)["next_wake"],
                 )
             if init.enabled(db):
                 result["shared"] = init.shared(db)

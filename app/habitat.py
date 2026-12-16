@@ -155,24 +155,28 @@ class Habitat(OpenEnded):
     def status(self):
         with self._open() as db, db:
             db.execute("BEGIN")
-            row = db.execute(
-                "SELECT stopped,next_wake,watermark FROM control"
-            ).fetchone()
-            due = fw.next_due(db, row[1])
-            return dict(
-                stopped=bool(row[0]),
-                inherited_posts=db.execute(
-                    "SELECT coalesce(MAX(posts),0) FROM archive"
-                ).fetchone()[0],
-                next_wake=due,
-                observed=row[2],
-                queued=db.execute(
-                    "SELECT COUNT(*) FROM intake WHERE started IS NULL OR id IN (SELECT id FROM operations WHERE status='yielded')"
-                ).fetchone()[0],
-                last_status=db.execute(
-                    "SELECT (SELECT status FROM operations ORDER BY rowid DESC LIMIT 1)"
-                ).fetchone()[0],
-            )
+            return self.snapshot_status(db)
+
+    @staticmethod
+    def snapshot_status(db):
+        # A second reader can block behind a pending commit which itself
+        # needs the first reader to finish. Reuse the caller's snapshot.
+        row = db.execute("SELECT stopped,next_wake,watermark FROM control").fetchone()
+        due = fw.next_due(db, row[1])
+        return dict(
+            stopped=bool(row[0]),
+            inherited_posts=db.execute(
+                "SELECT coalesce(MAX(posts),0) FROM archive"
+            ).fetchone()[0],
+            next_wake=due,
+            observed=row[2],
+            queued=db.execute(
+                "SELECT COUNT(*) FROM intake WHERE started IS NULL OR id IN (SELECT id FROM operations WHERE status='yielded')"
+            ).fetchone()[0],
+            last_status=db.execute(
+                "SELECT (SELECT status FROM operations ORDER BY rowid DESC LIMIT 1)"
+            ).fetchone()[0],
+        )
 
     def result(self, scope, external):
         key = _key(self._scope(scope), external)
