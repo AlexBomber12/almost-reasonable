@@ -33,13 +33,17 @@ class Portal:
             raise LabError("confirmation_required")
         if set(data) == {"action", "confirmed", "text"} and data["action"] == "share":
             return init.share(self.home, data["text"])
-        if (
-            set(data) == {"action", "confirmed", "text", "id"}
-            and data["action"] == "search"
+        if set(data) == {"action", "confirmed", "text", "id"} and data["action"] in (
+            "search",
+            "research",
         ):
             return dict(
                 status=self.home.enqueue(
-                    scope, data["id"], "message", data["text"], source="chat_search"
+                    scope,
+                    data["id"],
+                    "message",
+                    data["text"],
+                    source="chat_" + data["action"],
                 )
             )
         if data == dict(action="erase", confirmed=True):
@@ -165,6 +169,8 @@ class Portal:
                         answer=decision.get("text", ""),
                     )
                 )
+                if "progress" in result:
+                    turns[-1]["progress"] = result["progress"]
                 receipt = db.execute(
                     "SELECT text FROM events WHERE scope=? AND source='private_search' AND parent=?",
                     (scope, key),
@@ -172,7 +178,15 @@ class Portal:
                 if receipt:
                     search = json.loads(receipt[0])
                     turns[-1]["web"] = search["urls"]
-                    turns[-1]["query"] = search.get("query")
+                    queries = search.get("queries") or (
+                        [search["query"]] if search.get("query") else []
+                    )
+                    turns[-1].update(
+                        queries=queries,
+                        query=next(iter(queries), None),
+                        blocked=search.get("blocked", 0),
+                        failures=search.get("failures", 0),
+                    )
                 if "intention" in decision:
                     turns[-1]["intention"] = decision["intention"]
                 if decision.get("wake_minutes") is not None:

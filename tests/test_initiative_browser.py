@@ -90,10 +90,24 @@ def test_two_people_one_agent(tmp_path):
             a.get_by_label("Сообщение", exact=True).fill("PRIVATE ordinary message")
             a.locator("#send").click()
             expect(a.locator("#feed")).to_contain_text("PRIVATE ordinary message")
-            script = Script()
+
+            class Observe(Script):
+                def create(self, **req):
+                    if req["tools"]:
+                        a.locator("#refresh").click()
+                        expect(a.locator("#feed")).to_contain_text("Ищу в интернете")
+                    return super().create(**req)
+
+            script = Observe(more=["site:loc.gov audio"])
             assert run(home, script, due)["status"] == "decided"
             a.locator("#refresh").click()
+            summary = a.locator("#feed summary").last
+            expect(summary).to_contain_text("Запросов · 2")
+            expect(a.get_by_text(script.query, exact=True)).to_be_hidden()
+            summary.click()
+            expect(a.get_by_text(script.query, exact=True)).to_be_visible()
             expect(a.locator("#feed")).to_contain_text(script.query)
+            expect(a.locator("#feed")).to_contain_text("site:loc.gov audio")
             expect(a.locator("#feed")).to_contain_text(script.idea)
             b.reload()
             b.locator("#showCommon").click()

@@ -546,7 +546,7 @@
     const lookup = mode === "search", view = mode === "common";
     $("thoughtTitle").textContent = view ? "Общая память" : lookup ? "Поиск в сети" : "Поделиться мыслью";
     $("thoughtHint").textContent = view ? "Эти записи доступны агенту и обоим участникам." :
-      lookup ? "В поиск уйдёт только запрос ниже. Результат сохранится в личном чате и будет передан модели для ответа." :
+      lookup ? "Запрос уйдёт в веб-поиск. Агент может уточнять его и проверять другие источники. Результаты останутся в личном чате." :
       "Проверьте текст. Он станет доступен обоим участникам и агенту для будущих публикаций. Удаление личной истории его не удалит.";
     $("thoughtForm").hidden = view;
     $("commonNotes").hidden = !view;
@@ -565,7 +565,10 @@
     if (!text || sending || pending || mode === "common") return;
     const action = mode;
     const payload = { action, text, confirmed: true };
-    if (action === "search") payload.id = crypto.randomUUID();
+    if (action === "search") {
+      payload.action = "research";
+      payload.id = crypto.randomUUID();
+    }
     $("thoughtSubmit").disabled = true;
     try {
       await request("/api/messages", payload);
@@ -597,16 +600,33 @@
       const question = put($("feed"), "article", "", "bubble");
       if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
       put(question, "div", turn.text);
-      if (turn.query) put($("feed"), "p", "Искал в сети · " + turn.query, "hint");
+      if (turn.status === "running") {
+        const step = turn.progress;
+        const activity = {
+          search: "Ищу в интернете",
+          read: "Изучаю результаты",
+          refine: "Обдумываю следующий шаг",
+        }[step?.stage] || "Обдумываю ответ";
+        put($("feed"), "p", activity + (step?.number ? " · поиск " + step.number : ""), "activity");
+        continue;
+      }
       if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
       else put($("feed"), "small", turn.status === "no_action" ? "Без ответа" : labels[turn.status] || "Ответ недоступен");
       if (turn.delay != null)
         put($("feed"), "small", turn.delay ? "Агент перенёс пробуждение на " + turn.delay + " мин. от этого решения" : "Агент приостановил плановые пробуждения");
-      if (turn.web?.length) {
-        const links = put($("feed"), "details", "");
-        put(links, "summary", "Источники поиска");
-        for (const url of turn.web) {
+      if (turn.web?.length || turn.queries?.length || turn.blocked || turn.failures) {
+        const links = put($("feed"), "details", "", "research");
+        links.dataset.turn = turn.id;
+        const counts = [];
+        if (turn.queries?.length) counts.push("Запросов · " + turn.queries.length);
+        if (turn.web?.length) counts.push("Источников · " + turn.web.length);
+        if (turn.blocked || turn.failures) counts.push("Пропущено · " + ((turn.blocked || 0) + (turn.failures || 0)));
+        put(links, "summary", counts.join("   /   "));
+        for (const query of turn.queries || []) put(links, "p", query);
+        if (turn.blocked) put(links, "small", "Не отправлено из-за возможных личных данных · " + turn.blocked);
+        if (turn.failures) put(links, "small", "Сбоев поиска · " + turn.failures);
+        for (const url of turn.web || []) {
           if (!/^https?:\/\//i.test(url)) continue;
           const link = put(put(links, "p", ""), "a", url);
           link.href = url;
@@ -636,8 +656,11 @@
       const position = suspendedPosition || readingPosition();
       suspendedPosition = null;
       const firstLoad = !initialized;
+      const expanded = new Set(Array.from($("feed").querySelectorAll("details[open]"), node => node.dataset.turn));
       $("feed").replaceChildren();
       render(data);
+      for (const node of $("feed").querySelectorAll("details.research"))
+        node.open = expanded.has(node.dataset.turn);
       root.hidden = false;
       const follow = firstLoad ? !selected : position.following;
       pane.scrollTop =
@@ -649,8 +672,8 @@
         !owner &&
         data.turns.some((t) => ["queued", "running"].includes(t.status))
       ) {
-        if (remaining > 0)
-          timer = setTimeout(() => refresh(remaining - 1), 2000);
+        if (remaining > 0 || data.turns.some(t => t.status === "running"))
+          timer = setTimeout(() => refresh(Math.max(0, remaining - 1)), remaining > 0 ? 2000 : 5000);
         else
           $("notice").textContent =
             "Ответ ещё не получен. Нажмите «Обновить» для проверки.";
