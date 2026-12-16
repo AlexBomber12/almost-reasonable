@@ -45,6 +45,25 @@ def test_habitat_browser():
                     )
                 elif path == "api/messages":
                     assert r.request.headers["x-chat-account"] == "alice"
+                    if r.request.post_data_json["action"] == "find":
+                        q = r.request.post_data_json["text"]
+                        if q == "@chat":
+                            r.fulfill(
+                                json=dict(
+                                    matches=[
+                                        dict(id=str(n), text="История " + str(n))
+                                        for n in range(20)
+                                    ]
+                                )
+                            )
+                        else:
+                            assert q == "+20 @chat"
+                            r.fulfill(
+                                json=dict(
+                                    matches=[dict(id="old", text="Первый разговор")]
+                                )
+                            )
+                        return
                     sent.append(r.request.post_data_json)
                     if len(sent) == 1:
                         r.fulfill(status=503, body="")
@@ -159,6 +178,9 @@ def test_habitat_browser():
             page.locator("#library").click()
             expect(page.locator("#book")).to_contain_text("Изучить свечение")
             expect(page.locator("#book")).to_contain_text("Подводные источники")
+            page.locator("#chatArchive").click()
+            page.locator("#matches").get_by_role("button", name="Ещё").click()
+            expect(page.locator("#matches")).to_contain_text("Первый разговор")
             page.keyboard.press("Escape")
             page.locator("#feed summary").click()
             expect(page.locator("#feed details a")).to_be_visible()

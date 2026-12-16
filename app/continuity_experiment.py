@@ -491,6 +491,16 @@ class Lab:
             effect="none_confirmed",
         )
         context_done = model_done = started
+
+        def stamp(result):
+            finished = monotonic()
+            result["timing_ms"] = dict(
+                context=round((context_done - started) * 1000, 3),
+                model=round((model_done - context_done) * 1000, 3),
+                total=round((finished - started) * 1000, 3),
+            )
+            result["observed_at"] = datetime.now(UTC).isoformat()
+
         try:
             with self._open() as db:
                 maximum = getattr(model, "max_calls", None)
@@ -545,7 +555,14 @@ class Lab:
                         ).fetchone()
                         if private is not None:
                             self._context(db, private[0])
-                result = candidate
+                # Publish readiness, decision and memory in the same commit.
+                # No late receipt write can roll a dispatched effect back to queued.
+                stamp(candidate)
+                db.execute(
+                    "UPDATE operations SET result=? WHERE id=?",
+                    (_json(candidate), operation),
+                )
+                return candidate
         except YieldTurn:
             result.update(status="yielded")
         except Exception as error:
@@ -577,13 +594,7 @@ class Lab:
                 status="failed",
                 error=code if code in allowed else "invalid_decision",
             )
-        finished = monotonic()
-        result["timing_ms"] = dict(
-            context=round((context_done - started) * 1000, 3),
-            model=round((model_done - context_done) * 1000, 3),
-            total=round((finished - started) * 1000, 3),
-        )
-        result["observed_at"] = datetime.now(UTC).isoformat()
+        stamp(result)
         with self._open() as db, db:
             saved = db.execute(
                 "UPDATE operations SET status=?,result=? WHERE id=? AND status NOT IN ('erased','cancelled')",

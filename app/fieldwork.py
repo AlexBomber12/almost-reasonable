@@ -2,10 +2,18 @@
 
 from datetime import timedelta
 import json
+import re
 from hashlib import sha256
 from app.continuity_experiment import LabError, _json, _id, _text
 
 PLANNING = ("plan", "cancel_plan", "link")
+
+
+def next_due(db, base):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='plans'").fetchone():
+        return base
+    first = db.execute("SELECT min(due) FROM plans").fetchone()[0]
+    return min(filter(None, (base, first)), default=None)
 
 
 def clock(db):
@@ -119,7 +127,7 @@ def library(db, scope):
             **json.loads(raw),
         )
         for n, owner, raw in db.execute(
-            "SELECT seq,scope,body FROM notebook WHERE scope IN ('public',?) ORDER BY seq DESC LIMIT 50",
+            "SELECT seq,scope,json_remove(body,'$.document') FROM notebook WHERE scope IN ('public',?) AND json_extract(body,'$.term') IS NULL ORDER BY seq DESC LIMIT 50",
             (scope,),
         )
     ]
@@ -127,16 +135,67 @@ def library(db, scope):
 
 def history(db, scope, query):
     db.create_function("fold", 1, str.casefold)
+    offset = 0
+    if page := re.fullmatch(r"\+(\d{1,9}) (.+)", query):
+        offset = int(page[1])
+        query = page[2]
+    if query == "@chat":
+        return [
+            dict(row)
+            for row in db.execute(
+                """SELECT e.id,e.text||char(10)||coalesce(json_extract(o.result,'$.decision.text'),'') AS text
+        FROM events e LEFT JOIN operations o ON e.id=o.id AND e.scope=o.scope
+        WHERE e.scope=? AND e.scope!='public' AND e.kind='message' ORDER BY e.rowid DESC LIMIT 20 OFFSET ?""",
+                (scope, offset),
+            )
+        ]
+    if query == "@posts":
+        return [
+            dict(row)
+            for row in db.execute(
+                "SELECT id,text FROM events WHERE scope='public' AND kind='post' ORDER BY rowid DESC LIMIT 20 OFFSET ?",
+                (offset,),
+            )
+        ]
+    if query in ("@plans", "@watches"):
+        sql = (
+            "SELECT name AS id,due||' '||topic AS text FROM plans ORDER BY due,name"
+            if query == "@plans"
+            else "SELECT source AS id,mode||' '||state||' '||source AS text FROM observations ORDER BY rowid DESC"
+        )
+        return [dict(row) for row in db.execute(sql + " LIMIT 20 OFFSET ?", (offset,))]
+    if part := re.fullmatch(r"#(\d{1,18}) \+(\d{1,9})", query):
+        start = int(part[2] or 0)
+        return [
+            dict(id="#" + part[1], text=row[0], fragment=True)
+            for row in db.execute(
+                """SELECT substr(coalesce(json_extract(body,'$.document'),body),?,4000)
+        FROM notebook WHERE seq=? AND scope IN ('public',?) AND json_extract(body,'$.term') IS NULL""",
+                (start + 1, part[1], scope),
+            )
+        ]
     rows = db.execute(
         """SELECT ref,body FROM (
-        SELECT '#'||seq AS ref,body FROM (SELECT seq,body FROM notebook WHERE scope IN ('public',?) ORDER BY seq DESC)
-        UNION ALL SELECT id,text FROM events WHERE scope IN ('public',?) AND kind!='wake'
-        UNION ALL SELECT key,json_extract(payload,'$.text') FROM revisions WHERE scope IN ('public',?)
-        UNION ALL SELECT id,json_extract(result,'$.decision.text') FROM operations WHERE scope IN ('public',?) AND status='decided'
-        ) WHERE instr(fold(coalesce(body,'')),?) OR ref=? ORDER BY ref=? DESC LIMIT 20""",
-        (scope, scope, scope, scope, query.casefold(), query, query),
+        SELECT id AS ref,text AS body,0 AS priority,rowid AS n FROM events WHERE scope IN ('public',?) AND kind!='wake' AND source NOT IN ('recall','private_search')
+        UNION ALL SELECT id,json_extract(result,'$.decision.text')||char(10)||coalesce(json_extract(result,'$.decision.reason'),''),1,rowid FROM operations WHERE scope IN ('public',?) AND status='decided' AND json_extract(result,'$.decision.action')!='recall'
+        UNION ALL SELECT key,json_extract(payload,'$.text'),2,rowid FROM revisions WHERE scope IN ('public',?)
+        UNION ALL SELECT '#'||seq,body,3,seq FROM notebook WHERE scope IN ('public',?) AND json_extract(body,'$.term') IS NULL
+        ) WHERE instr(fold(coalesce(body,'')),?) OR ref=? ORDER BY ref=? DESC,priority,n DESC LIMIT 20 OFFSET ?""",
+        (scope, scope, scope, scope, query.casefold(), query, query, offset),
     )
-    return [dict(id=key, text=body) for key, body in rows]
+    results = []
+    for key, body in rows:
+        if key.startswith("#"):
+            item = json.loads(body)
+            document = item.pop("document", "")
+            if document:
+                pos = max(0, document.casefold().find(query.casefold()) - 80)
+                item["excerpt"] = document[pos : pos + 4000]
+                item["length"] = len(document)
+                item["offset"] = pos
+            body = _json(item)
+        results.append(dict(id=key, text=body))
+    return results
 
 
 def receipt(items):
@@ -200,6 +259,7 @@ def control(home, scope, data):
 
 def entry(source, query, row):
     return dict(
+        **({"document": row["document"]} if "document" in row else {}),
         source=source,
         query=query,
         excerpt=(row.get("text") or row.get("extract") or "")[:4096],

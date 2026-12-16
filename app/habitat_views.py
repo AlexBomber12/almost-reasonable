@@ -141,6 +141,9 @@ class Portal:
                      count(*) FILTER(WHERE model_kind='habitat-project') AS project_operations,
                      count(*) FILTER(WHERE status='unknown' OR json_extract(result,'$.effect')='unknown') AS unknown,
                      count(*) FILTER(WHERE status='failed') AS failed,
+                     count(*) FILTER(WHERE json_extract(result,'$.effect') IN ('queued','prepared')) AS outgoing,
+                     count(*) FILTER(WHERE json_extract(result,'$.retry_at') IS NOT NULL AND json_extract(result,'$.effect') IN ('queued','prepared')) AS delayed,
+                     count(*) FILTER(WHERE json_extract(result,'$.effect') IN ('queued','prepared') AND json_extract(result,'$.observed_at') IS NULL) AS interrupted,
                      max(json_extract(result,'$.observed_at')) FILTER(WHERE status='decided' AND scope='public') AS last_public
                      FROM operations""").fetchone()
                 return dict(

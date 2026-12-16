@@ -158,12 +158,7 @@ class Habitat(OpenEnded):
             row = db.execute(
                 "SELECT stopped,next_wake,watermark FROM control"
             ).fetchone()
-            due = row[1]
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='plans'").fetchone():
-                due = min(
-                    [p["due"] for p in fw.plans(db)] + ([] if due is None else [due]),
-                    default=None,
-                )
+            due = fw.next_due(db, row[1])
             return dict(
                 stopped=bool(row[0]),
                 inherited_posts=db.execute(
@@ -291,6 +286,7 @@ class Habitat(OpenEnded):
                   WHERE NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status!='yielded')
                   ORDER BY (started IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded')),
                     coalesce((SELECT MAX(j.started) FROM intake j WHERE j.scope=i.scope),0),
+                    EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded'),
                     i.rowid LIMIT 1
                 """).fetchone()
                 if row is None:
@@ -353,7 +349,12 @@ class Habitat(OpenEnded):
                     and not getattr(self, "chat_schedule", False)
                 )
                 or type(delay) is not int
-                or (delay != 0 and not 15 <= delay <= 525600)
+                or (
+                    delay != 0
+                    and not (1 if getattr(self, "chat_schedule", False) else 15)
+                    <= delay
+                    <= 525600
+                )
             ):
                 raise LabError("invalid_decision")
             start = self._now + (

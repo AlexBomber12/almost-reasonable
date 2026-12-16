@@ -264,11 +264,11 @@ def test_runner(site, monkeypatch):
         live.run(h.root, "config", False)
 
 
-def test_no_unbounded_paid_loop(site):
+def test_explicit_pause_prevents_unbounded_paid_loop(site):
     h, p, g = site
     decide(h, "threads_search")
     assert send(site) == "read"
-    decide(h, "threads_search")
+    h.cycle(NOW, Agent(30, "threads_search", "New"))
     assert send(site) == "read"
     assert h.status()["queued"] == 0
 

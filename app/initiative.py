@@ -18,6 +18,9 @@ ACTIONS = ("watch", "watch_wake", "unwatch", "archive", "restore")
 
 def ensure(db):
     fw.ensure(db)
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS page_snapshot(source TEXT PRIMARY KEY,body TEXT)"
+    )
     db.execute("""CREATE TABLE IF NOT EXISTS observations(
         source TEXT PRIMARY KEY, mode TEXT, last TEXT, checked TEXT, state TEXT, version TEXT)""")
     db.execute("CREATE TABLE IF NOT EXISTS shelved(key TEXT PRIMARY KEY)")
@@ -81,6 +84,7 @@ def plan(db, action, text, op):
                 "DELETE FROM observations WHERE source=? AND mode!='system'", (text,)
             ).rowcount
         )
+        db.execute("DELETE FROM page_snapshot WHERE source=?", (text,))
         return
     kind, _, q = _text(text, 200).partition(" ")
     require(
@@ -238,7 +242,27 @@ def observe(home, path, now, api):
                     for r in rows
                     if number(r["id"]) not in seen and r.get("username") != account
                 ]
-                ids = list(dict.fromkeys([r["id"] for r in rows] + seen))[:500]
+                if kind == "page":
+                    ids = [rows[0]["id"]]
+                    new = rows if ids != seen[:1] else []
+                    old = db.execute(
+                        "SELECT body FROM page_snapshot WHERE source=?", (source,)
+                    ).fetchone()
+                    if new and old:
+                        document = rows[0]["document"]
+                        pos = next(
+                            (
+                                i
+                                for i, (a, b) in enumerate(zip(old[0], document))
+                                if a != b
+                            ),
+                            min(len(old[0]), len(document)),
+                        )
+                        rows[0]["text"] = (
+                            f"Δ {pos} …" + document[max(0, pos - 80) : pos + 150]
+                        )
+                else:
+                    ids = list(dict.fromkeys([r["id"] for r in rows] + seen))[:500]
                 data = _json(ids)
                 body = cards(new) if new and last is not None else ""
                 state = "changed" if body else "ok"
@@ -255,6 +279,11 @@ def observe(home, path, now, api):
                     "UPDATE observations SET last=?,checked=?,state=? WHERE source=? AND version=? AND last IS ?",
                     (data, now.isoformat(), state, source, version, last),
                 )
+                if changed.rowcount and kind == "page" and state != "unavailable":
+                    db.execute(
+                        "INSERT OR REPLACE INTO page_snapshot VALUES(?,?)",
+                        (source, rows[0]["document"]),
+                    )
                 if not changed.rowcount or not body:
                     continue
                 for item in new:
@@ -272,7 +301,13 @@ def observe(home, path, now, api):
                 key = _key(
                     "public",
                     sha256(
-                        _json([version, [r["id"] for r in new]]).encode()
+                        _json(
+                            [
+                                version,
+                                now.isoformat() if kind == "page" else None,
+                                [r["id"] for r in new],
+                            ]
+                        ).encode()
                     ).hexdigest(),
                 )
                 if mode == "watch_wake":

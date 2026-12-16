@@ -172,6 +172,7 @@
   const effects = {
     queued: "В очереди",
     prepared: "Подготовлено",
+    duplicate: "Повтор удержан",
     confirmed: "Опубликовано",
     unknown: "Доставка не подтверждена",
     creation_failed: "Не отправлено",
@@ -539,7 +540,10 @@
       ["Последняя отправка в Threads", effects[data.decisions?.find(
         (item) => ["publish", "respond","comment_on"].includes(item.action)
       )?.effect] || "Пока нет"],
-      ["В очереди", c.queued],
+      ["Входящие", c.queued],
+      ["Ожидают выполнения", c.outgoing],
+      ["Ждут связи с Threads", c.delayed],
+      ["Прерваны до отправки", c.interrupted],
       ["Архив профиля", c.inherited_posts],
       ["Последняя операция", labels[c.last_status] || c.last_status || "—"],
     ]) {
@@ -629,21 +633,48 @@
     $("entries").replaceChildren();
     $("findEntry").value = "";
   };
-  $("findForm").onsubmit = async event => {
+  $("chatArchive").onclick = () => findRows("@chat");
+  $("postArchive").onclick = () => findRows("@posts");
+  $("watchArchive").onclick = () => findRows("@watches");
+  $("findForm").onsubmit = event => {
     event.preventDefault();
+    findRows($("findEntry").value.trim());
+  };
+  async function findRows(query, offset = 0) {
     const version = ++findVersion, target = $("matches");
     target.textContent = "Ищу…";
     try {
-      const data = await request("/api/messages", {action:"find", confirmed:true, text:$("findEntry").value.trim()});
+      const data = await request("/api/messages", {action:"find", confirmed:true, text:offset ? "+" + offset + " " + query : query});
       if (version !== findVersion) return;
       target.replaceChildren();
       for (const row of data.matches) {
-        if (row.id.startsWith("#")) {
+        if (row.id.startsWith("#") && !row.fragment) {
           const item = JSON.parse(row.text);
           material(target, row.id + " · " + (item.query || item.term || "Материал"), item.excerpt, item.urls);
+          if (item.length > 4000) {
+            const read = put(target,"button","Читать с начала · " + row.id,"link");
+            read.type = "button";
+            read.onclick = () => findRows(row.id + " +0");
+          }
         } else material(target, short(row.text, 90), row.text);
       }
       if (!data.matches.length) target.textContent = "Совпадений нет.";
+      const part = query.match(/^(#\d+) \+(\d+)$/);
+      if (part && data.matches[0]?.fragment) {
+        const pos = Number(part[2]);
+        for (const [title,n] of [["Назад",pos-4000],["Далее",pos+4000]]) {
+          if (n < 0 || (n > pos && Array.from(data.matches[0].text).length < 4000)) continue;
+          const btn = put(target,"button",title,"link");
+          btn.type = "button";
+          btn.onclick = () => findRows(part[1] + " +" + n);
+        }
+      }
+      for (const [label, next] of [["Назад", offset - 20], ["Ещё", offset + 20]]) {
+        if (next < 0 || (next > offset && data.matches.length < 20)) continue;
+        const btn = put(target,"button",label,"link");
+        btn.type = "button";
+        btn.onclick = () => findRows(query, next);
+      }
     } catch {
       if (version === findVersion) target.textContent = "Не удалось выполнить поиск.";
     }
@@ -731,6 +762,9 @@
       following: pane.scrollHeight - pane.clientHeight - pane.scrollTop < 4,
     };
   }
+  function idleRefresh() {
+    timer = setTimeout(() => refresh(), 30000);
+  }
   async function refresh(remaining = 30) {
     if (sending) {
       if (root.hidden) timer = setTimeout(() => refresh(), 500);
@@ -741,6 +775,7 @@
     try {
       const data = await request("/api/history");
       if (current !== generation || document.hidden) return;
+      idleRefresh();
       const position = suspendedPosition || readingPosition();
       suspendedPosition = null;
       const firstLoad = !initialized;
@@ -761,7 +796,7 @@
         data.turns.some((t) => ["queued", "running", "yielded"].includes(t.status))
       ) {
         if (remaining > 0 || data.turns.some(t => ["running","yielded"].includes(t.status)))
-          timer = setTimeout(() => refresh(Math.max(0, remaining - 1)), remaining > 0 ? 2000 : 5000);
+          { clearTimeout(timer); timer = setTimeout(() => refresh(Math.max(0, remaining - 1)), remaining > 0 ? 2000 : 5000); }
         else
           $("notice").textContent =
             "Ответ ещё не получен. Нажмите «Обновить» для проверки.";
@@ -769,8 +804,11 @@
     } catch {
       if (current === generation && root.hidden && !document.hidden)
         return invalidate();
-      if (current === generation)
+      if (current === generation) {
+        clearTimeout(timer);
+        idleRefresh();
         $("notice").textContent = "Не удалось обновить данные.";
+      }
     }
   }
   async function mutate(data) {

@@ -7,6 +7,7 @@ from math import ceil
 import sqlite3
 
 from app.habitat import Habitat, HabitatSol, ProjectSol
+from app.fieldwork import next_due
 
 
 def observe(home):
@@ -18,11 +19,12 @@ def observe(home):
         stopped, due, observed = db.execute(
             "SELECT stopped,next_wake,watermark FROM control"
         ).fetchone()
+        due = next_due(db, due)
         inherited = db.execute("SELECT coalesce(MAX(posts),0) FROM archive").fetchone()[
             0
         ]
         queued = db.execute(
-            "SELECT count(*) FROM intake WHERE started IS NULL"
+            "SELECT count(*) FROM intake WHERE started IS NULL OR id IN (SELECT id FROM operations WHERE status='yielded')"
         ).fetchone()[0]
         for status, model, kind, action, error, total in db.execute("""
             SELECT o.status,o.model_kind,e.kind,json_extract(o.result,'$.decision.action'),
