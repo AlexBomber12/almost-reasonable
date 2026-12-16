@@ -87,10 +87,19 @@ def test_habitat_browser():
                                     for _ in range(16)
                                 ],
                                 dict(
+                                    text="Что ещё?",
+                                    status="running",
+                                    progress=dict(stage="read", number=2),
+                                ),
+                                dict(
                                     text="Почему?",
                                     post="Почему море светится?",
                                     status="reply",
                                     answer="Проверяю источники.",
+                                    id="answer",
+                                    queries=["ocean", "site:example.org waves"],
+                                    web=["https://example.org/study"],
+                                    blocked=1,
                                 ),
                             ],
                             control=dict(
@@ -129,6 +138,13 @@ def test_habitat_browser():
             expect(page.locator("#send")).to_have_text("Проверить отправку")
             page.locator("#send").click()
             expect(page.get_by_text("Проверяю источники.", exact=True)).to_be_visible()
+            expect(page.locator("#feed .activity")).to_have_text(
+                "Изучаю результаты · поиск 2"
+            )
+            page.locator("#feed summary").click()
+            expect(page.locator("#feed details a")).to_be_visible()
+            page.locator("#refresh").click()
+            expect(page.locator("#feed details a")).to_be_visible()
             assert sent[0] == sent[1] and sent[0]["post"] == "p"
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

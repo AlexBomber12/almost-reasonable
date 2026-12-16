@@ -169,6 +169,8 @@ class Portal:
                         answer=decision.get("text", ""),
                     )
                 )
+                if "progress" in result:
+                    turns[-1]["progress"] = result["progress"]
                 receipt = db.execute(
                     "SELECT text FROM events WHERE scope=? AND source='private_search' AND parent=?",
                     (scope, key),

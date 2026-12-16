@@ -175,6 +175,24 @@ class Live(Habitat):
                 raise LabError("stopped")
             self._require_active(db, frame)
 
+    def _progress(self, frame, stage, number):
+        # Ephemeral private receipt. Finalization, erasure and recovery replace it.
+        with self._open() as db, db:
+            db.execute(
+                """UPDATE operations SET result=? WHERE id=? AND scope=? AND status='running'""",
+                (
+                    _json(
+                        dict(
+                            status="running",
+                            scope=frame["scope"],
+                            progress=dict(stage=stage, number=number),
+                        )
+                    ),
+                    frame["trigger_id"],
+                    frame["scope"],
+                ),
+            )
+
     def _general(self, model, frame, text):
         if (
             not re.fullmatch(r"[^\W_](?:[^\W_]|[ ,?!—–'«»()-])*", text)
@@ -214,6 +232,8 @@ class Live(Habitat):
             self._active(frame)
             query = value["text"].strip()
             if isolated_query(query, frame, not recent and manual):
+                self._progress(frame, "search", len(queries) + failures + 1)
+                self._active(frame)
                 try:
                     result = init.private_search(model, query) | dict(query=query)
                 except Exception as error:
@@ -238,6 +258,11 @@ class Live(Habitat):
             recent.append(result)
             recent = recent[-6:]
             frame["private_search"] = recent
+            self._progress(
+                frame,
+                "refine" if "error" in result else "read",
+                len(queries) + failures,
+            )
             value = super()._complete(model, frame)
         if recent:
             self.private_result = dict(

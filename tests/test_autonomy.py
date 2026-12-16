@@ -262,3 +262,27 @@ def test_provider(home, error):
     s = Service(query="first", more=["retry"], idea="")
     status = run(home, s)["status"]
     assert status == ("failed" if error is ValueError else "decided")
+
+
+def test_live_progress(home):
+    states = []
+
+    class Observe(Script):
+        def create(self, **req):
+            ui = Portal(Live(home.root))
+            turn = ui.view("a")["turns"][0]
+            assert turn["status"] == "running"
+            states.append(turn.get("progress"))
+            assert not ui.view("b")["turns"]
+            return super().create(**req)
+
+    s = Observe(more=["further"], idea="")
+    assert run(home, s)["status"] == "decided"
+    assert states == [
+        None,
+        dict(stage="search", number=1),
+        dict(stage="read", number=1),
+        dict(stage="search", number=2),
+        dict(stage="read", number=2),
+    ]
+    assert "progress" not in Portal(home).view("a")["turns"][0]

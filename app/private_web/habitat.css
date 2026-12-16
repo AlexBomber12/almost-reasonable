@@ -1072,3 +1072,32 @@
 .habitat-page #thoughtForm[hidden],.habitat-page #mind[hidden] {display:none}
 .habitat-page #commonNotes p, .habitat-page #feed a, .habitat-page #watches {overflow-wrap:anywhere}
 .habitat-page #commonNotes p {border-top:1px solid var(--stroke);padding-top:12px}
+
+.habitat-page #feed .activity,
+.habitat-page #feed .research {
+  color: var(--green);
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 14px 4px;
+}
+.habitat-page #feed .activity::before {
+  content: "";
+  display: inline-block;
+  background: currentColor;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  margin-right: 9px;
+  vertical-align: 2px;
+}
+.habitat-page #feed .research summary { cursor: pointer; font-weight: 600 }
+.habitat-page #feed .research p,
+.habitat-page #feed .research small {
+  display: block;
+  padding: 4px 12px;
+  border-left: 2px solid var(--stroke);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.habitat-page #feed .research summary + * { margin-top: 10px }
+.habitat-page #feed .research a { color: var(--green) }
