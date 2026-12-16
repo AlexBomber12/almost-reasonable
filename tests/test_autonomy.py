@@ -18,9 +18,11 @@ class Script:
         idea="Sound from grooves",
         allow=True,
         hook=lambda: None,
+        more=(),
     ):
         self.calls = []
         self.query = query
+        self.queries = iter([query, *more] if query else [])
         self.idea = idea
         self.allow = allow
         self.hook = hook
@@ -37,8 +39,9 @@ class Script:
         if "candidate" in data:
             self.hook()
             return done(dict(allow=self.allow))
-        if self.query and "private_search" not in data:
-            return done(Agent(action="lookup", text=self.query).complete(data))
+        query = next(self.queries, None)
+        if query:
+            return done(Agent(action="lookup", text=query).complete(data))
         choice = Agent(delay=60, action="reply", text="Answer").complete(data)
         if self.idea:
             choice["updates"] = [
@@ -136,12 +139,18 @@ def test_legacy(tmp_path):
 def test_veto(home):
     s = Script(allow=False)
     assert run(home, s)["status"] == "decided"
-    assert not any(c["tools"] for c in s.calls)
+    assert [c["input"] for c in s.calls if c["tools"]] == [s.query]
     assert not Portal(home).view("b")["common"]
 
 
 def test_stop(home):
-    s = Script(hook=lambda: home.stop(True))
+    class Stop(Script):
+        def create(self, **req):
+            result = super().create(**req)
+            home.stop(True)
+            return result
+
+    s = Stop()
     assert run(home, s)["status"] == "failed"
     assert not any(c["tools"] for c in s.calls)
     assert not Portal(home).view("b")["common"]
@@ -161,3 +170,95 @@ def test_erasure(home):
     )
     assert run(home, s)["status"] == "erased"
     assert not Portal(home).view("b")["common"]
+
+
+def test_free_research(home):
+    queries = [
+        'site:loc.gov "IRENE" 3D scanning: 78 rpm',
+        "https://www.loc.gov/audio/",
+        "10.12345/abcdef",
+        *[f"цилиндры {n} кГц" for n in range(10)],
+    ]
+    s = Script(query="password: verysecret", more=queries, idea="", allow=False)
+    assert run(home, s)["status"] == "decided"
+    assert [c["input"] for c in s.calls if c["tools"]] == queries
+    assert len(s.calls) == len(queries) * 2 + 2
+    assert "verysecret" not in str(s.calls[1:])
+    assert "PRIVATE" not in str([c for c in s.calls if c["tools"]])
+    t = Portal(home).view("a")["turns"][0]
+    assert t["queries"] == queries and t["web"] == ["https://example.org/study"]
+    assert t["blocked"] == 1
+    assert queries[0] not in str(Portal(home).view("b"))
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "Bearer sample-value",
+        "пароль мойкод",
+        "sk-proj-abcdefghijklmnopqrst",
+        "https://example.org/?token=xyz",
+        "PRIVATE question",
+        "site:example.org PRIVATE question",
+        "https://user:pass@example.org",
+        "phone +1 234 567 8901",
+    ],
+)
+def test_query_secrets(home, secret):
+    s = Script(query=secret, idea="")
+    assert run(home, s)["status"] == "decided"
+    assert not any(c["tools"] for c in s.calls)
+
+
+def test_retry(home):
+    class Retry(Script):
+        def create(self, **req):
+            if req["input"] == "first":
+                raise TimeoutError()
+            return super().create(**req)
+
+    s = Retry(query="first", more=["retry"], idea="")
+    assert run(home, s)["status"] == "decided"
+    assert Portal(home).view("a")["turns"][0]["queries"] == ["retry"]
+    assert "timeout" in str(s.calls)
+
+
+def test_erase_mid_search(home):
+    class Erase(Script):
+        def create(self, **req):
+            if req["tools"]:
+                Portal(home).act("a", dict(action="erase", confirmed=True))
+            return super().create(**req)
+
+    s = Erase(more=["again"])
+    assert run(home, s)["status"] == "erased"
+    assert len(s.calls) == 2
+
+
+@pytest.mark.parametrize("action", ["research", "search"])
+def test_manual(tmp_path, action):
+    h = Live.create(tmp_path / "lab")
+    h.cycle(NOW, Agent(delay=4320))
+    Portal(h).act(
+        "b", dict(action=action, id="manual", confirmed=True, text="first query")
+    )
+    s = Script(query="more" if action == "research" else "", idea="")
+    assert run(h, s)["status"] == "decided"
+    assert [c["input"] for c in s.calls if c["tools"]] == (
+        ["first query", "more"] if action == "research" else ["first query"]
+    )
+
+
+@pytest.mark.parametrize(
+    "error", [type("APITimeoutError", (Exception,), {}), ValueError]
+)
+def test_provider(home, error):
+    class Service(Script):
+        def create(self, **req):
+            if req["input"] == "first":
+                raise error()
+            return super().create(**req)
+
+    s = Service(query="first", more=["retry"], idea="")
+    status = run(home, s)["status"]
+    assert status == ("failed" if error is ValueError else "decided")

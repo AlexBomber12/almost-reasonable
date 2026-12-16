@@ -546,7 +546,7 @@
     const lookup = mode === "search", view = mode === "common";
     $("thoughtTitle").textContent = view ? "Общая память" : lookup ? "Поиск в сети" : "Поделиться мыслью";
     $("thoughtHint").textContent = view ? "Эти записи доступны агенту и обоим участникам." :
-      lookup ? "В поиск уйдёт только запрос ниже. Результат сохранится в личном чате и будет передан модели для ответа." :
+      lookup ? "Запрос уйдёт в веб-поиск. Агент может уточнять его и проверять другие источники. Результаты останутся в личном чате." :
       "Проверьте текст. Он станет доступен обоим участникам и агенту для будущих публикаций. Удаление личной истории его не удалит.";
     $("thoughtForm").hidden = view;
     $("commonNotes").hidden = !view;
@@ -565,7 +565,10 @@
     if (!text || sending || pending || mode === "common") return;
     const action = mode;
     const payload = { action, text, confirmed: true };
-    if (action === "search") payload.id = crypto.randomUUID();
+    if (action === "search") {
+      payload.action = "research";
+      payload.id = crypto.randomUUID();
+    }
     $("thoughtSubmit").disabled = true;
     try {
       await request("/api/messages", payload);
@@ -597,7 +600,9 @@
       const question = put($("feed"), "article", "", "bubble");
       if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
       put(question, "div", turn.text);
-      if (turn.query) put($("feed"), "p", "Искал в сети · " + turn.query, "hint");
+      for (const query of turn.queries || []) put($("feed"), "p", "Искал в сети · " + query, "hint");
+      if (turn.blocked) put($("feed"), "small", "Не отправлено из-за возможных личных данных · " + turn.blocked);
+      if (turn.failures) put($("feed"), "small", "Сбоев поиска · " + turn.failures);
       if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
       else put($("feed"), "small", turn.status === "no_action" ? "Без ответа" : labels[turn.status] || "Ответ недоступен");

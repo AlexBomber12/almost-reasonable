@@ -171,7 +171,7 @@ def test_habitat_browser():
             page.locator("#thoughtText").fill("запрос")
             page.locator("#thoughtSubmit").click()
             expect(page.locator("#thought")).to_be_hidden()
-            assert sent[-1]["text"] == "запрос" and sent[-1]["action"] == "search"
+            assert sent[-1]["text"] == "запрос" and sent[-1]["action"] == "research"
             page.locator("#shareIdea").click()
             page.locator("#thoughtText").fill("только это")
             page.locator("#thoughtSubmit").click()
