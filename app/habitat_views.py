@@ -163,7 +163,7 @@ class Portal:
             ]
             rows = db.execute(
                 """
-                SELECT i.id,i.body,e.text,coalesce(o.status,'queued'),o.result,p.text
+                SELECT i.id,i.body,e.text,coalesce(o.status,'queued'),o.result,p.text,coalesce(e.source,json_extract(i.body,'$[2]'))
                 FROM intake i LEFT JOIN events e ON e.id=i.id AND e.scope=i.scope
                 LEFT JOIN operations o ON o.id=i.id AND o.scope=i.scope
                 LEFT JOIN events p ON p.scope='public' AND p.kind='post' AND p.id=coalesce(e.parent,json_extract(i.body,'$[3]'))
@@ -175,7 +175,7 @@ class Portal:
                 "SELECT 1 FROM sqlite_master WHERE name='notebook'"
             ).fetchone()
             turns = []
-            for key, body, text, status, raw, linked in reversed(rows):
+            for key, body, text, status, raw, linked, source in reversed(rows):
                 result = json.loads(raw) if raw else {}
                 decision = result.get("decision", {})
                 turns.append(
@@ -196,6 +196,11 @@ class Portal:
                         memory_status=decision.get("memory_status"),
                         can_resume=status in ("failed", "unknown", "cancelled"),
                     )
+                if (
+                    source.startswith("resume:")
+                    and turns[-1]["text"] == "Возврат к разговору по расписанию"
+                ):
+                    turns[-1]["scheduled"] = True
                 if "handoff" in decision:
                     turns[-1]["followup"] = fw.followup(db, decision["handoff"])
                 if "bridge" in result:
@@ -272,6 +277,7 @@ class Portal:
                 "SELECT 1 FROM sqlite_master WHERE name='notebook'"
             ).fetchone():
                 fw.ensure(db)
+                db.execute("DELETE FROM dialog_returns WHERE scope=?", (scope,))
                 db.execute("DELETE FROM reading_pages WHERE scope=?", (scope,))
                 db.execute("DELETE FROM notebook WHERE scope=?", (scope,))
                 db.execute("UPDATE plans SET scope='public' WHERE scope=?", (scope,))

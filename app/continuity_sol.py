@@ -177,8 +177,8 @@ class Sol:
                 ],
                 tools=[],
                 store=False,
-                timeout=25,
-                max_output_tokens=2048,
+                timeout=getattr(self, "timeout", 25),
+                max_output_tokens=getattr(self, "max_output_tokens", 2048),
                 reasoning=dict(effort="low"),
                 text=dict(
                     format=dict(

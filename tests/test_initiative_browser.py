@@ -13,6 +13,7 @@ from tests.test_habitat import NOW, Agent
 from tests.test_habitat_live import Graph
 from tests.test_initiative import model
 from tests.test_autonomy import Script, run
+from tests.test_identity import Choice
 
 
 def test_two_people_one_agent(tmp_path):
@@ -75,8 +76,22 @@ def test_two_people_one_agent(tmp_path):
                 home.cycle(NOW + timedelta(minutes=44), Agent())["status"] == "waiting"
             )
             due = NOW + timedelta(minutes=45)
+            reminder = Choice("explore", "Optical recordings")
+            returned = run(home, reminder, due)
+            assert returned["status"] == "decided" and returned["scope"] == "a"
+            assert reminder.frame["original_message"] == "PRIVATE_QUERY"
+            assert reminder.frame["return_decision"]["text"] == "my view"
+            assert "Material" in str(reminder.frame["prior_research"])
+            assert "handoff" in returned["decision"] and not graph.sent
+            a.reload()
+            expect(a.locator("#feed")).to_contain_text("Агент вернулся к разговору")
+            b.reload()
+            expect(b.locator("#feed")).not_to_contain_text("Агент вернулся к разговору")
+            expect(b.locator("body")).not_to_contain_text("PRIVATE_QUERY")
             agent = Agent(action="publish", text="A public note")
             assert home.cycle(due, agent)["effect"] == "queued"
+            assert agent.frames[0]["sources"][0]["text"] == "Optical recordings"
+            assert "Material" not in str(agent.frames)
             assert "A shared idea" in str(agent.frames) and "PRIVATE_QUERY" not in str(
                 agent.frames
             )

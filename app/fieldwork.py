@@ -9,6 +9,74 @@ from app.continuity_experiment import LabError, _json, _id, _text
 PLANNING = ("plan", "cancel_plan", "link")
 
 
+def interactive(source):
+    return source in (
+        "chat_agent",
+        "chat_research",
+        "chat_search",
+    ) or source.startswith("resume:")
+
+
+def public_reference(db, action, text):
+    # References can be handed back verbatim only when the public journal
+    # already contains the same object. Never promote private notebook URLs.
+    return db.execute(
+        """SELECT 1 FROM observations WHERE ? IN ('watch','watch_wake','unwatch') AND mode!='system' AND source=?
+        UNION ALL SELECT 1 FROM plans WHERE ?='cancel_plan' AND scope='public' AND name=?
+        UNION ALL SELECT 1 FROM revisions WHERE ? IN ('archive','restore') AND scope='public' AND key=?
+        UNION ALL SELECT 1 FROM notebook WHERE ? IN ('watch','watch_wake') AND scope='public'
+          AND json_extract(body,'$.source') IN ('page','feed','threads_search','threads_profile','threads_top','threads_conversation')
+          AND json_extract(body,'$.source')||' '||json_extract(body,'$.query')=?
+        LIMIT 1""",
+        (action, text) * 4,
+    ).fetchone()
+
+
+def valid_position(change, frame):
+    try:
+        _id(change["key"])
+        _text(change["text"], 800)
+        _text(change["reason"], 800)
+    except LabError:
+        return False
+    return bool(change["sources"]) and set(change["sources"]) <= {
+        s["id"] for s in frame["sources"]
+    }
+
+
+def position(db, change):
+    key = _id(change["key"])
+    text = _text(change["text"], 800)
+    reason = _text(change["reason"], 800)
+    base = change["base_revision"]
+    current = db.execute(
+        "SELECT revision,json_extract(payload,'$.kind') FROM revisions WHERE scope='public' AND key=? ORDER BY revision DESC LIMIT 1",
+        (key,),
+    ).fetchone()
+    if (tuple(current) if current else (0, "position")) != (base, "position"):
+        return False
+    # Public provenance never references a private turn or its event IDs.
+    event = "view-" + sha256(_json([key, base, text, reason]).encode()).hexdigest()[:48]
+    payload = dict(
+        key=key,
+        kind="position",
+        scope="public",
+        text=text,
+        reason=reason,
+        revision=base + 1,
+        sources=[event],
+    )
+    db.execute(
+        "INSERT INTO events VALUES(?,'public','intention',?,'agent_position',NULL)",
+        (event, text),
+    )
+    db.execute(
+        "INSERT INTO revisions VALUES('public',?,?,?,?)",
+        (key, base + 1, _json(payload), event),
+    )
+    return True
+
+
 def reading_key(op):
     from app.habitat import _key
 
@@ -32,7 +100,11 @@ def followup(db, key):
                 (child, key),
             ).fetchone()
         ):
-            return dict(status=status, action=action, effect=effect)
+            return dict(
+                status=status,
+                action=action,
+                effect="recorded" if effect == "shadow_only" else effect,
+            )
         key = child
 
 
@@ -59,6 +131,12 @@ def clock(db):
 
 def ensure(db):
     db.execute("CREATE TABLE IF NOT EXISTS reserve_clock(due TEXT)")
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS dialog_returns(name TEXT PRIMARY KEY, scope TEXT NOT NULL, origin TEXT NOT NULL)"
+    )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS reply_targets(op TEXT PRIMARY KEY, media TEXT NOT NULL)"
+    )
     db.execute("""CREATE TABLE IF NOT EXISTS reading_pages(
         handle TEXT PRIMARY KEY, scope TEXT NOT NULL, action TEXT NOT NULL, query TEXT NOT NULL, cursor TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS notebook(
@@ -77,7 +155,21 @@ def plans(db):
     ]
 
 
-def schedule(db, name, scope, due, topic):
+def schedule(db, name, scope, due, topic, origin=None):
+    if (
+        scope == "public"
+        and name.startswith("dialog-")
+        and (
+            due
+            or not db.execute(
+                "SELECT 1 FROM plans WHERE scope='public' AND name=?", (name,)
+            ).fetchone()
+        )
+    ):
+        raise LabError("invalid_decision")
+    db.execute("DELETE FROM dialog_returns WHERE name=?", (name,))
+    if due and origin:
+        db.execute("INSERT INTO dialog_returns VALUES(?,?,?)", (name, scope, origin))
     if due:
         db.execute(
             "INSERT OR REPLACE INTO plans VALUES(?,?,?,?)", (name, scope, due, topic)
@@ -128,8 +220,27 @@ def offer(db, now):
         "SELECT name,due,topic FROM plans WHERE due<=? ORDER BY due", (now.isoformat(),)
     ).fetchall():
         key = sha256(_json([name, due, topic, now.isoformat()]).encode()).hexdigest()
-        body = _json(["wake", topic, "plan " + name, None])
-        db.execute("INSERT INTO intake VALUES(?,'public','',?,NULL)", (key, body))
+        private = db.execute(
+            "SELECT scope,origin FROM dialog_returns WHERE name=?", (name,)
+        ).fetchone()
+        if private:
+            scope, origin = private
+            body = _json(
+                [
+                    "message",
+                    "Возврат к разговору по расписанию",
+                    "resume:" + origin,
+                    None,
+                ]
+            )
+            db.execute(
+                "INSERT INTO intake VALUES(?,?,?,?,NULL)",
+                (key, scope, sha256(body.encode()).hexdigest(), body),
+            )
+            db.execute("DELETE FROM dialog_returns WHERE name=?", (name,))
+        else:
+            body = _json(["wake", topic, "plan " + name, None])
+            db.execute("INSERT INTO intake VALUES(?,'public','',?,NULL)", (key, body))
         db.execute("DELETE FROM plans WHERE name=?", (name,))
 
 
@@ -178,13 +289,24 @@ def history(db, scope, query):
                 (scope, offset),
             )
         ]
+    if query == "@positions":
+        return [
+            dict(row)
+            for row in db.execute(
+                """SELECT key AS id,revision,EXISTS(SELECT 1 FROM shelved s WHERE s.key=revisions.key) AS archived,json_extract(payload,'$.text') AS text,
+            json_extract(payload,'$.reason') AS reason,json_extract(payload,'$.sources') AS sources
+            FROM revisions WHERE scope='public' AND json_extract(payload,'$.kind')='position'
+            ORDER BY rowid DESC LIMIT 20 OFFSET ?""",
+                (offset,),
+            )
+        ]
     if query == "@decisions":
         return [
             dict(row)
             for row in db.execute(
                 """SELECT id,json_extract(result,'$.decision.action') AS action,
-            json_extract(result,'$.decision.text') AS text,json_extract(result,'$.decision.reason') AS reason,
-            json_extract(result,'$.effect') AS effect,json_extract(result,'$.observed_at') AS at_utc
+            json_extract(result,'$.decision.text') AS text,json_extract(result,'$.decision.reason') AS reason,json_extract(result,'$.decision.based_on') AS sources,
+            CASE json_extract(result,'$.effect') WHEN 'shadow_only' THEN 'recorded' ELSE json_extract(result,'$.effect') END AS effect,json_extract(result,'$.observed_at') AS at_utc
             FROM operations WHERE scope='public' AND status='decided' ORDER BY rowid DESC LIMIT 20 OFFSET ?""",
                 (offset,),
             )
@@ -236,6 +358,22 @@ def history(db, scope, query):
             body = _json(item)
         results.append(dict(id=key, text=body))
     return results
+
+
+def lookup(db, scope, query):
+    rows = history(db, scope, query)
+    if re.fullmatch(r"(?:\+\d{1,9} )?@(?:decisions|positions)", query):
+        offset, _, kind = query.rpartition(" ")
+        shown = []
+        for row in rows:
+            if shown and len(_json(shown + [row]).encode()) > 7600:
+                break
+            shown.append(row)
+        more = None
+        if len(shown) < len(rows) or len(rows) == 20:
+            more = f"+{int(offset or 0) + len(shown)} {kind}"
+        return _json(dict(items=shown, more=more))
+    return _json(rows).encode()[:8000].decode("utf-8", "ignore")
 
 
 def receipt(items):
