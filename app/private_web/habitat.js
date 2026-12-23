@@ -19,6 +19,10 @@
     return node;
   };
   const labels = {
+    confirmed: "Отправка подтверждена",
+    prepared: "Подготовлено к отправке",
+    read: "Прочитано",
+    unavailable: "Источник недоступен",
     queued: "В очереди",
     yielded: "Материалы сохранены. Жду очереди.",
     cancelled: "Исследование отменено",
@@ -51,6 +55,8 @@
     draft: "Черновик",
     publish: "Пост",
     respond: "Ответ",
+    threads_top: "Популярное по запросу в Threads",
+    threads_next: "Следующая страница Threads",
     threads_search: "Поиск в Threads",
     threads_conversation: "Обсуждение в Threads",
     threads_profile: "Профиль Threads",
@@ -713,7 +719,7 @@
       put(question, "div", turn.text);
       if (turn.status === "running" || turn.status === "yielded") {
         if (turn.status === "yielded") {
-          put($("feed"), "p", labels.yielded, "activity");
+          put($("feed"), "p", turn.reading ? "Ожидаю результат · " + (labels[turn.reading] || turn.reading) : labels.yielded, "activity");
           researchAction(turn,"cancel","Отменить");
           continue;
         }
@@ -732,6 +738,11 @@
       if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
       else put($("feed"), "small", turn.status === "no_action" ? "Без ответа" : labels[turn.status] || "Ответ недоступен");
+      if (turn.followup) {
+        const {status,action,effect} = turn.followup;
+        put($("feed"), "small", "Самостоятельный ход · " +
+          [action || status, effect === "shadow_only" ? null : effect].filter(Boolean).map(key => labels[key] || key).join(" · "));
+      }
       if (turn.delay != null)
         put($("feed"), "small", turn.delay ? "При ответе агент назначил отдельное пробуждение через " + turn.delay + " мин. от этого решения" : "Агент снял таймер этого разговора");
       if (turn.web?.length || turn.queries?.length || turn.blocked || turn.failures) {
@@ -742,7 +753,14 @@
         if (turn.web?.length) counts.push("Источников · " + turn.web.length);
         if (turn.blocked || turn.failures) counts.push("Пропущено · " + ((turn.blocked || 0) + (turn.failures || 0)));
         put(links, "summary", counts.join("   /   "));
-        for (const query of turn.queries || []) put(links, "p", query);
+        if (turn.materials?.some(item => item.query)) {
+          for (const item of turn.materials) {
+            if (!item.query || item.error === "private") continue;
+            put(links, "small", (item.source ? labels[item.source] || item.source : "Веб-поиск") +
+              (item.error ? " · нет результата" : ""));
+            put(links, "p", item.query);
+          }
+        } else for (const query of turn.queries || []) put(links, "p", query);
         if (turn.blocked) put(links, "small", "Не отправлено из-за возможных личных данных · " + turn.blocked);
         if (turn.failures) put(links, "small", "Сбоев поиска · " + turn.failures);
         for (const url of turn.web || []) {
@@ -793,7 +811,8 @@
         : "";
       if (
         !owner &&
-        data.turns.some((t) => ["queued", "running", "yielded"].includes(t.status))
+        data.turns.some((t) => ["queued", "running", "yielded"].includes(t.status)
+          || (remaining > 0 && (["queued","running"].includes(t.followup?.status) || ["queued","prepared"].includes(t.followup?.effect))))
       ) {
         if (remaining > 0 || data.turns.some(t => ["running","yielded"].includes(t.status)))
           { clearTimeout(timer); timer = setTimeout(() => refresh(Math.max(0, remaining - 1)), remaining > 0 ? 2000 : 5000); }

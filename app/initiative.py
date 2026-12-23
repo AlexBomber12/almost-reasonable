@@ -89,7 +89,13 @@ def plan(db, action, text, op):
     kind, _, q = _text(text, 200).partition(" ")
     require(
         kind
-        in ("threads_profile", "threads_search", "threads_conversation", *world.SOURCES)
+        in (
+            "threads_profile",
+            "threads_search",
+            "threads_top",
+            "threads_conversation",
+            *world.SOURCES,
+        )
         and q.strip()
     )
     if kind in world.SOURCES:
@@ -325,10 +331,12 @@ def observe(home, path, now, api):
 
 def social(action, text, get):
     params = dict(fields="id,username,timestamp,permalink,text", limit=10)
-    if action == "threads_search":
-        return get("keyword_search", params | dict(q=text, search_type="RECENT"))[
-            "data"
-        ]
+    if action in ("threads_search", "threads_top"):
+        return get(
+            "keyword_search",
+            params
+            | dict(q=text, search_type="TOP" if action == "threads_top" else "RECENT"),
+        )["data"]
     if action == "threads_profile":
         return get("profile_posts", params | dict(username=text))["data"]
     if action == "threads_post":

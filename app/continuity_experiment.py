@@ -563,8 +563,8 @@ class Lab:
                     (_json(candidate), operation),
                 )
                 return candidate
-        except YieldTurn:
-            result.update(status="yielded")
+        except YieldTurn as pause:
+            result.update(status="yielded", **(pause.args[0] if pause.args else {}))
         except Exception as error:
             code = str(error) if isinstance(error, LabError) else "provider_error"
             allowed = {

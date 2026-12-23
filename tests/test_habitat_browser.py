@@ -132,6 +132,15 @@ def test_habitat_browser():
                                     answer="Проверяю источники.",
                                     id="answer",
                                     queries=["ocean", "site:example.org waves"],
+                                    materials=[
+                                        dict(query="ocean", source="threads_top"),
+                                        dict(query="site:example.org waves"),
+                                    ],
+                                    followup=dict(
+                                        action="publish",
+                                        effect="confirmed",
+                                        status="decided",
+                                    ),
                                     web=["https://example.org/study"],
                                     blocked=1,
                                 ),
@@ -183,6 +192,12 @@ def test_habitat_browser():
             expect(page.locator("#matches")).to_contain_text("Первый разговор")
             page.keyboard.press("Escape")
             page.locator("#feed summary").click()
+            expect(page.locator("#feed")).to_contain_text(
+                "Самостоятельный ход · Пост · Отправка подтверждена"
+            )
+            expect(page.locator("#feed details")).to_contain_text(
+                "Популярное по запросу в Threads"
+            )
             expect(page.locator("#feed details a")).to_be_visible()
             page.locator("#refresh").click()
             expect(page.locator("#feed details a")).to_be_visible()

@@ -196,6 +196,10 @@ class Portal:
                         memory_status=decision.get("memory_status"),
                         can_resume=status in ("failed", "unknown", "cancelled"),
                     )
+                if "handoff" in decision:
+                    turns[-1]["followup"] = fw.followup(db, decision["handoff"])
+                if "bridge" in result:
+                    turns[-1]["reading"] = result["bridge"]["action"]
                 if "progress" in result:
                     turns[-1]["progress"] = result["progress"]
                 receipt = db.execute(
@@ -267,6 +271,8 @@ class Portal:
             if db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name='notebook'"
             ).fetchone():
+                fw.ensure(db)
+                db.execute("DELETE FROM reading_pages WHERE scope=?", (scope,))
                 db.execute("DELETE FROM notebook WHERE scope=?", (scope,))
                 db.execute("UPDATE plans SET scope='public' WHERE scope=?", (scope,))
             db.execute("DELETE FROM revisions WHERE scope=?", (scope,))
