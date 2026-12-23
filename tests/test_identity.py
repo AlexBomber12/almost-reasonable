@@ -403,3 +403,29 @@ def test_legacy_position_stays_private(site):
             fw.history(db, "public", "@positions")
         )
         assert "General statement" in str(fw.history(db, "b", "@positions"))
+
+
+@pytest.mark.parametrize("scope", ["public", "b"])
+def test_shelved_position_is_only_history(site, scope):
+    h, p, g = site
+    decide(h, "no_action", "")
+    ask(h)
+    assert run(h, Choice(position="Dormant argument"))["status"] == "decided"
+    h.enqueue("public", "shelve", "comment", "Archive", source="test")
+    assert decide(h, "archive", "gravity")["status"] == "decided"
+    if scope == "public":
+        h.enqueue("public", "probe", "comment", "Probe", source="test")
+    else:
+        ask(h, "probe", scope)
+    check = Agent()
+    assert h.cycle(NOW, check)["scope"] == scope
+    assert "Dormant argument" not in str(check.frames[0]["memory"])
+    assert "Dormant argument" not in str(check.frames[0]["sources"])
+    with h._open() as db:
+        assert "Dormant argument" in fw.lookup(db, scope, "@positions")
+    h.enqueue("public", "restore", "comment", "Restore", source="test")
+    assert decide(h, "restore", "gravity")["status"] == "decided"
+    ask(h, "restored", "b")
+    restored = Choice()
+    run(h, restored)
+    assert "Dormant argument" in str(restored.frame["memory"])

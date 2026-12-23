@@ -239,7 +239,7 @@ class OpenEnded(Lab):
             if (
                 compact
                 and db.execute(
-                    "SELECT 1 FROM revisions JOIN shelved USING(key) WHERE scope='public' AND operation=? AND key LIKE 'idea-%'",
+                    "SELECT 1 FROM revisions r JOIN shelved USING(key) JOIN events e ON e.id=r.operation WHERE r.scope='public' AND r.operation=? AND e.source IN ('agent_intention','agent_position')",
                     (r[0],),
                 ).fetchone()
             ):
