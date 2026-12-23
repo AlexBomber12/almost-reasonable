@@ -307,7 +307,14 @@ def test_archive(home):
     run(home, Script())
     with home._open() as db:
         key = home._states(db, "public")[0]["key"]
-    home.cycle(NOW + timedelta(days=1), Agent(15, "archive", key))
+    # First the personal reminder, then a distinct autonomous decision.
+    reminder = Agent(action="reply", text="Returning")
+    assert home.cycle(NOW + timedelta(hours=1), reminder)["scope"] == "a"
+    home.enqueue("public", "archive", "comment", "Archive", source="test")
+    assert (
+        home.cycle(NOW + timedelta(days=1), Agent(15, "archive", key))["status"]
+        == "decided"
+    )
     a = Agent()
     home.cycle(NOW + timedelta(days=2), a)
     assert "Sound from grooves" not in str(a.frames[0]["sources"])

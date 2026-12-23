@@ -19,6 +19,8 @@
     return node;
   };
   const labels = {
+    target_unavailable: "Не удалось подтвердить адресата",
+    recorded: "Сохранено",
     confirmed: "Отправка подтверждена",
     prepared: "Подготовлено к отправке",
     read: "Прочитано",
@@ -716,7 +718,8 @@
     for (const turn of data.turns) {
       const question = put($("feed"), "article", "", "bubble");
       if (turn.post) put(question, "small", "К записи «" + turn.post + "»");
-      put(question, "div", turn.text);
+      if (turn.scheduled) put(question, "small", "Агент вернулся к разговору");
+      else put(question, "div", turn.text);
       if (turn.status === "running" || turn.status === "yielded") {
         if (turn.status === "yielded") {
           put($("feed"), "p", turn.reading ? "Ожидаю результат · " + (labels[turn.reading] || turn.reading) : labels.yielded, "activity");
@@ -733,7 +736,7 @@
         if (turn.id) researchAction(turn,"cancel","Отменить этот запрос");
         continue;
       }
-      if (turn.memory_status) put($("feed"), "small", "Тема не попала в общую память. " + (turn.memory_status === "withheld" ? "Не прошла проверку приватности." : "Проверка недоступна."));
+      if (turn.memory_status) put($("feed"), "small", "Тема не попала в общую память. " + (turn.memory_status === "withheld" ? "Не прошла проверку приватности." : turn.memory_status === "conflict" ? "Позиция уже изменилась." : "Проверка недоступна."));
       if (turn.can_resume) researchAction(turn,"continue","Продолжить с сохранёнными материалами");
       if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");
@@ -741,7 +744,7 @@
       if (turn.followup) {
         const {status,action,effect} = turn.followup;
         put($("feed"), "small", "Самостоятельный ход · " +
-          [action || status, effect === "shadow_only" ? null : effect].filter(Boolean).map(key => labels[key] || key).join(" · "));
+          [action || status, effect].filter(Boolean).map(key => labels[key] || key).join(" · "));
       }
       if (turn.delay != null)
         put($("feed"), "small", turn.delay ? "При ответе агент назначил отдельное пробуждение через " + turn.delay + " мин. от этого решения" : "Агент снял таймер этого разговора");

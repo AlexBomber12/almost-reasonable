@@ -51,7 +51,11 @@ def test_search_isolation_and_new_plan(site):
     with pytest.raises(ValueError):
         ui.act("a", req | {"confirmed": False})
     a = Agent()
-    h.cycle(NOW + timedelta(hours=1), a)
+    private = Agent()
+    assert h.cycle(NOW + timedelta(minutes=46), private)["scope"] == "a"
+    assert "Material" in str(private.frames)
+    h.enqueue("public", "probe", "comment", "Unrelated", source="test")
+    assert h.cycle(NOW + timedelta(hours=1), a)["scope"] == "public"
     assert "SECRET" not in str(a.frames) and "Material" not in str(a.frames)
     ui.act("a", dict(action="erase", confirmed=True))
     assert "example.org" not in str(ui.view("a"))

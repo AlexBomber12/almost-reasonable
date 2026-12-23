@@ -173,6 +173,8 @@ def http_sample(lang):
 
 
 def recall(db, text):
+    if text.split()[-1:] in (["@decisions"], ["@positions"]):
+        return fw.lookup(db, "public", text)
     results = fw.history(db, "public", text)
     if text.startswith("#"):
         return _json(results)[:8000]
@@ -191,7 +193,7 @@ def private_search(model, query):
         tool_choice="required",
     )
     require(raw.status == "completed")
-    return dict(excerpt=raw.output_text[:2000], urls=turn.urls)
+    return dict(excerpt=raw.output_text[:4096], urls=turn.urls)
 
 
 def record_feed(home, counts):

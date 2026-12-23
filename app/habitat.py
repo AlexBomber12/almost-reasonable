@@ -412,6 +412,9 @@ class Habitat(OpenEnded):
                     frame["scope"],
                     due,
                     "Время, выбранное в разговоре",
+                    frame["trigger_id"]
+                    if fw.interactive(frame["sources"][0]["source"])
+                    else None,
                 )
         updates = super()._validate(
             db, {k: v for k, v in value.items() if k != "wake_minutes"}, frame
