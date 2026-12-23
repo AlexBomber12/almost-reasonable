@@ -9,6 +9,33 @@ from app.continuity_experiment import LabError, _json, _id, _text
 PLANNING = ("plan", "cancel_plan", "link")
 
 
+def reading_key(op):
+    from app.habitat import _key
+
+    return _key("public", "lookup-" + sha256(op.encode()).hexdigest()[:48])
+
+
+def followup(db, key):
+    # Follow the same public research chain even before the next turn starts.
+    while True:
+        row = db.execute(
+            """SELECT status,json_extract(result,'$.decision.action'),json_extract(result,'$.effect')
+            FROM operations WHERE scope='public' AND id=?""",
+            (key,),
+        ).fetchone()
+        status, action, effect = row or ("queued", None, None)
+        child = reading_key(key)
+        if (
+            effect not in ("read", "unavailable")
+            or not db.execute(
+                "SELECT 1 FROM intake WHERE id=? AND scope='public' AND coalesce(json_extract(body,'$[3]'),(SELECT parent FROM events WHERE id=intake.id AND scope='public'))=?",
+                (child, key),
+            ).fetchone()
+        ):
+            return dict(status=status, action=action, effect=effect)
+        key = child
+
+
 def next_due(db, base):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='plans'").fetchone():
         return base
@@ -32,6 +59,8 @@ def clock(db):
 
 def ensure(db):
     db.execute("CREATE TABLE IF NOT EXISTS reserve_clock(due TEXT)")
+    db.execute("""CREATE TABLE IF NOT EXISTS reading_pages(
+        handle TEXT PRIMARY KEY, scope TEXT NOT NULL, action TEXT NOT NULL, query TEXT NOT NULL, cursor TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS notebook(
         seq INTEGER PRIMARY KEY, scope TEXT NOT NULL, op TEXT NOT NULL, body TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS book_op ON notebook(scope,op)")
@@ -147,6 +176,17 @@ def history(db, scope, query):
         FROM events e LEFT JOIN operations o ON e.id=o.id AND e.scope=o.scope
         WHERE e.scope=? AND e.scope!='public' AND e.kind='message' ORDER BY e.rowid DESC LIMIT 20 OFFSET ?""",
                 (scope, offset),
+            )
+        ]
+    if query == "@decisions":
+        return [
+            dict(row)
+            for row in db.execute(
+                """SELECT id,json_extract(result,'$.decision.action') AS action,
+            json_extract(result,'$.decision.text') AS text,json_extract(result,'$.decision.reason') AS reason,
+            json_extract(result,'$.effect') AS effect,json_extract(result,'$.observed_at') AS at_utc
+            FROM operations WHERE scope='public' AND status='decided' ORDER BY rowid DESC LIMIT 20 OFFSET ?""",
+                (offset,),
             )
         ]
     if query == "@posts":

@@ -282,12 +282,42 @@ class Habitat(OpenEnded):
                             "INSERT INTO reserve_clock SELECT next_wake FROM control"
                         )
                     fw.offer(db, now)
+                    for job in db.execute(
+                        """SELECT id,scope,result FROM operations
+                        WHERE status='yielded' AND json_extract(result,'$.bridge.expires')<=?
+                        AND json_extract(frame,'$.live_generation')=?""",
+                        (now.isoformat(), epoch),
+                    ).fetchall():
+                        key, scope, raw = job
+                        request = json.loads(raw)["bridge"]
+                        fw.record(
+                            db,
+                            scope,
+                            key,
+                            dict(
+                                source=request["action"],
+                                query=request["text"],
+                                error="timeout",
+                                excerpt="Source timed out",
+                            ),
+                        )
+                        db.execute(
+                            "UPDATE operations SET result=json_remove(result,'$.bridge') WHERE id=?",
+                            (key,),
+                        )
                     if due is None:
                         due = db.execute("SELECT min(due) FROM plans").fetchone()[0]
+                # A stopped generation never issues a delayed private request.
+                db.execute(
+                    """UPDATE operations SET status='cancelled',result=json_object('status','cancelled','scope',scope)
+                  WHERE status='yielded' AND json_extract(result,'$.bridge') IS NOT NULL
+                  AND json_extract(frame,'$.live_generation')!=?""",
+                    (epoch,),
+                )
                 # Oldest turn within the least recently served audience.
                 row = db.execute("""
                   SELECT id,scope,body,started FROM intake i
-                  WHERE NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status!='yielded')
+                  WHERE NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND (o.status!='yielded' OR json_extract(o.result,'$.bridge') IS NOT NULL))
                   ORDER BY (started IS NULL OR EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded')),
                     coalesce((SELECT MAX(j.started) FROM intake j WHERE j.scope=i.scope),0),
                     EXISTS (SELECT 1 FROM operations o WHERE o.id=i.id AND o.status='yielded'),
