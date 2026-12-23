@@ -736,7 +736,7 @@
         if (turn.id) researchAction(turn,"cancel","Отменить этот запрос");
         continue;
       }
-      if (turn.memory_status) put($("feed"), "small", "Тема не попала в общую память. " + (turn.memory_status === "withheld" ? "Не прошла проверку приватности." : turn.memory_status === "conflict" ? "Позиция уже изменилась." : "Проверка недоступна."));
+      if (turn.memory_status) put($("feed"), "small", "Тема не попала в общую память. " + (turn.memory_status === "withheld" ? "Не прошла проверку приватности." : turn.memory_status === "archived" ? "Позиция в архиве." : turn.memory_status === "conflict" ? "Позиция уже изменилась." : "Проверка недоступна."));
       if (turn.can_resume) researchAction(turn,"continue","Продолжить с сохранёнными материалами");
       if (turn.intention) put($("feed"), "p", "В общей памяти · " + turn.intention, "hint");
       if (turn.answer) put($("feed"), "article", turn.answer, "note reply");

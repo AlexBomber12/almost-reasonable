@@ -293,7 +293,7 @@ def history(db, scope, query):
         return [
             dict(row)
             for row in db.execute(
-                """SELECT key AS id,revision,json_extract(payload,'$.text') AS text,
+                """SELECT key AS id,revision,EXISTS(SELECT 1 FROM shelved s WHERE s.key=revisions.key) AS archived,json_extract(payload,'$.text') AS text,
             json_extract(payload,'$.reason') AS reason,json_extract(payload,'$.sources') AS sources
             FROM revisions WHERE scope='public' AND json_extract(payload,'$.kind')='position'
             ORDER BY rowid DESC LIMIT 20 OFFSET ?""",

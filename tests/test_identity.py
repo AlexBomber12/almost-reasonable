@@ -391,8 +391,34 @@ def test_legacy_position_stays_private(site):
     h, p, g = site
     decide(h, "no_action", "")
     h.enqueue("a", "old", "message", "Old", source="")
-    s = Choice(position="Legacy personal assessment")
+
+    class Legacy(Agent):
+        def complete(self, frame):
+            return super().complete(frame) | dict(
+                updates=[
+                    dict(
+                        kind="position",
+                        key="gravity",
+                        base_revision=0,
+                        text="Legacy personal assessment",
+                        reason="Old entry",
+                        sources=[frame["trigger_id"]],
+                    )
+                ]
+            )
+
+    assert h.cycle(NOW, Legacy())["status"] == "decided"
+    h.enqueue("a", "collision", "message", "Conflict", source="")
+    assert h.cycle(NOW, Legacy())["decision"]["memory_status"] == "conflict"
+    h.enqueue("a", "new", "message", "Test", source="")
+    s = Choice()
     assert run(h, s)["status"] == "decided"
+    assert (
+        "position"
+        not in s.request["text"]["format"]["schema"]["properties"]["updates"]["items"][
+            "properties"
+        ]["kind"]["enum"]
+    )
     ask(h)
     updated = Choice(position="General statement")
     assert run(h, updated)["status"] == "decided"
@@ -429,3 +455,61 @@ def test_shelved_position_is_only_history(site, scope):
     restored = Choice()
     run(h, restored)
     assert "Dormant argument" in str(restored.frame["memory"])
+
+
+@pytest.mark.parametrize("scope", ["public", "reading", "a"])
+def test_hidden_revision_requires_restore(site, scope):
+    h, p, g = site
+    decide(h, "no_action", "")
+    ask(h)
+    run(h, Choice(position="Dormant argument"))
+    h.enqueue("public", "shelve", "comment", "Archive", source="test")
+    with h._open() as db:
+        event = h._states(db, "public")[0]["sources"][0]
+
+    class Cite(Agent):
+        def complete(self, frame):
+            return super().complete(frame) | dict(based_on=[event, frame["trigger_id"]])
+
+    assert h.cycle(NOW, Cite(action="archive", text="gravity"))["status"] == "decided"
+    if scope == "a":
+        ask(h, "second")
+        agent = Choice(position="Updated", base=1)
+    else:
+        h.enqueue("public", "test", "comment", "Thought", source="test")
+        agent = (
+            Choice("no_action", "", position="Updated", base=1)
+            if scope == "public"
+            else Choice("threads_top", "waves", position="Updated", base=1)
+        )
+    outcome = run(h, agent)
+    assert "Dormant argument" not in str(agent.frame["sources"])
+    assert outcome["decision"]["memory_status"] == "archived"
+    with h._open() as db:
+        assert len(fw.history(db, "public", "@positions")) == 1
+
+
+def test_other_target_rejected(site):
+    h, p, g = site
+    decide(h, "no_action", "")
+    with h._open() as db, db:
+        db.executemany("INSERT INTO threads_seen VALUES(?,'test')", [("41",), ("42",)])
+    ask(h)
+    run(h, Choice("comment_on", "41"))
+    assert decide(h, "comment_on", "42 Wrong")["status"] == "failed"
+    assert send(site) == "idle" and not g.sent
+
+
+def test_pending_delivery_eventually_wins(site):
+    h, p, g = site
+
+    decide(h, "publish", "Content")
+    assert send(site) == "prepared"
+    h.enqueue("public", "read", "comment", "Probe", source="test")
+    decide(h, "threads_search", "Clouds")
+    with h._open() as db, db:
+        db.execute(
+            "UPDATE operations SET result=json_set(result,'$.observed_at',?) WHERE json_extract(result,'$.effect')='prepared'",
+            ((NOW - timedelta(minutes=2)).isoformat(),),
+        )
+    assert send(site) == "confirmed"
