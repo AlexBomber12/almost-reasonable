@@ -806,6 +806,8 @@ def dispatch(home, path, now, api=request, x=x_search):
             if follow:
                 action, text = text.split(" ", 1)
                 text = text.strip()
+            # Keep the requested step for target(), even when paging a cached query.
+            requested_action = action
             rows = []
             cursor = ""
             next_cursor = ""
@@ -923,10 +925,10 @@ def dispatch(home, path, now, api=request, x=x_search):
                 ):
                     db.execute(
                         "INSERT INTO events VALUES(?,'public','research',?,?,?)",
-                        (key, body, action, op),
+                        (key, body, requested_action, op),
                     )
                 else:
-                    payload = _json(["research", body, action, op])
+                    payload = _json(["research", body, requested_action, op])
                     db.execute(
                         "INSERT INTO intake VALUES(?,'public',?,?,NULL)",
                         (key, sha256(payload.encode()).hexdigest(), payload),

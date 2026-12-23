@@ -115,8 +115,16 @@ def test_chat_pages_restart_and_scope(site):
     assert not g.sent
 
 
-def test_public_pagination(site):
+@pytest.mark.parametrize("reply", [False, True])
+def test_public_pagination(site, reply):
+    from app.habitat_feed import poll
+    from tests.test_habitat_feed import row
+
     h, p, g = site
+    if reply:
+        decide(h, "draft")
+        g.page = dict(data=[row()])
+        assert poll(h, p, NOW, g)["accepted"] == 1
     decide(h, "threads_search", "music")
 
     def api(route, token, params):
@@ -136,8 +144,10 @@ def test_public_pagination(site):
     h.cycle(NOW, a)
     assert key in str(a.frames) and "cursor" not in str(a.frames)
     assert live.dispatch(h, p, NOW, api) == "read"
-    assert decide(h, "comment_on", "101 Hi")["status"] == "decided"
+    action, text = ("respond", "Answer") if reply else ("comment_on", "101 Hi")
+    assert decide(h, action, text)["status"] == "decided"
     assert send(site) == "prepared"
+    assert g.sent[-1]["reply_to_id"] == ("81" if reply else "101")
 
 
 @pytest.mark.parametrize("op", ["erase", "cancel", "stop"])
